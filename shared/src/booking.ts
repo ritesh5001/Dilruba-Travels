@@ -47,6 +47,10 @@ export const bookingRequestSchema = z.object({
   packageSlug: z.string().trim().min(1).max(120),
   packageTitle: z.string().trim().min(1).max(160),
   name: z.string().trim().min(2, "Please enter the lead traveller's name").max(80),
+  // The lead traveller's name as on the passport; saved as the booking's first traveller.
+  title: z.enum(["Mr", "Mrs", "Ms", "Miss", "Master", "Dr"]).optional(),
+  firstName: z.string().trim().min(1, "Please enter the first name").max(60).optional(),
+  lastName: z.string().trim().max(60).optional(),
   email: z.email("Please enter a valid email address").trim().max(160),
   phone: phoneSchema,
   mobile: phoneSchema.optional(),
@@ -58,6 +62,8 @@ export const bookingRequestSchema = z.object({
     .regex(/^\d{4}-\d{2}$/, "Please choose your travel month"),
   adults: z.coerce.number().int().min(1, "At least one adult must travel").max(50),
   children: z.coerce.number().int().min(0).max(50).default(0),
+  /** Under 2, on a lap: no seat and no package price (the team quotes infant fares). */
+  infants: z.coerce.number().int().min(0).max(20).default(0),
   notes: z.string().trim().max(1000).optional(),
   // A fixed group date the customer picked, if the package has any.
   departureId: z.coerce.number().int().positive().optional(),
@@ -82,6 +88,7 @@ export type PublicBooking = {
   travelMonth: string | null;
   adults: number;
   children: number;
+  infants: number;
   name: string;
   totalAmount: number | null;
   depositAmount: number | null;

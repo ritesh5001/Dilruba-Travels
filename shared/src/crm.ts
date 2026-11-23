@@ -56,6 +56,7 @@ export type AdminBooking = {
   travelMonth: string | null;
   adults: number;
   children: number;
+  infants: number;
   totalAmount: number | null;
   depositAmount: number | null;
   amountPaid: number;

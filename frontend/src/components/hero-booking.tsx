@@ -56,7 +56,7 @@ export function HeroBooking({ packages }: { packages: BookablePackage[] }) {
   const [departureId, setDepartureId] = useState("");
   const departure = pkg?.departures.find((d) => String(d.id) === departureId);
   const [roomType, setRoomType] = useState<RoomType>(() => firstRoom(pkg));
-  const [travellers, setTravellers] = useState({ adults: 2, children: 0 });
+  const [travellers, setTravellers] = useState({ adults: 2, children: 0, infants: 0 });
   const unitPrice = pkg?.roomPrices[roomType] ?? null;
   const pricedRooms = roomTypes.filter((r) => pkg?.roomPrices[r] != null);
   const [error, setError] = useState<string | null>(null);
@@ -95,7 +95,7 @@ export function HeroBooking({ packages }: { packages: BookablePackage[] }) {
         service: pkg ? serviceFor[pkg.category] : tabs[tabIndex]!.service,
         packageName: pkg?.title,
         travellers: Math.min(99, adults + children),
-        message: `Asked for the next available dates for ${what} (${adults} adult${adults === 1 ? "" : "s"}${children ? `, ${children} child${children === 1 ? "" : "ren"}` : ""}${pricedRooms.length ? `, ${roomTypeLabels[roomType]}` : ""}). No dates were open on the website.`,
+        message: `Asked for the next available dates for ${what} (${adults} adult${adults === 1 ? "" : "s"}${children ? `, ${children} child${children === 1 ? "" : "ren"}` : ""}${travellers.infants ? `, ${travellers.infants} infant${travellers.infants === 1 ? "" : "s"}` : ""}${pricedRooms.length ? `, ${roomTypeLabels[roomType]}` : ""}). No dates were open on the website.`,
         source: "Homepage booking card",
         referralCode: getReferral(),
         website: f.website || undefined,
@@ -229,17 +229,26 @@ export function HeroBooking({ packages }: { packages: BookablePackage[] }) {
                 </select>
               </div>
             )}
-            <div>
-              <label htmlFor="hero-adults" className="label">Adults</label>
-              <select id="hero-adults" name="adults" value={travellers.adults} onChange={(e) => setTravellers((t) => ({ ...t, adults: Number(e.target.value) }))} className="field appearance-none">
-                {counts(1, 20).map((n) => <option key={n} value={n}>{n}</option>)}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="hero-children" className="label">Children <span className="font-normal text-muted">(under 12)</span></label>
-              <select id="hero-children" name="children" value={travellers.children} onChange={(e) => setTravellers((t) => ({ ...t, children: Number(e.target.value) }))} className="field appearance-none">
-                {counts(0, 10).map((n) => <option key={n} value={n}>{n}</option>)}
-              </select>
+            {/* Adults, children (2–11) and infants (under 2) share one cell. */}
+            <div className="grid grid-cols-3 gap-2 sm:col-span-2">
+              <div>
+                <label htmlFor="hero-adults" className="label">Adults</label>
+                <select id="hero-adults" name="adults" value={travellers.adults} onChange={(e) => setTravellers((t) => ({ ...t, adults: Number(e.target.value) }))} className="field appearance-none">
+                  {counts(1, 20).map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="hero-children" className="label">Children</label>
+                <select id="hero-children" name="children" value={travellers.children} onChange={(e) => setTravellers((t) => ({ ...t, children: Number(e.target.value) }))} className="field appearance-none">
+                  {counts(0, 10).map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="hero-infants" className="label">Infants</label>
+                <select id="hero-infants" name="infants" value={travellers.infants} onChange={(e) => setTravellers((t) => ({ ...t, infants: Number(e.target.value) }))} className="field appearance-none">
+                  {counts(0, 10).map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </div>
             </div>
             <div>
               <label htmlFor="hero-name" className="label">Your name</label>
@@ -268,6 +277,7 @@ export function HeroBooking({ packages }: { packages: BookablePackage[] }) {
                 {travellers.adults + travellers.children} traveller{travellers.adults + travellers.children === 1 ? "" : "s"} · {unitPrice == null ? "price on request" : `${formatINR(unitPrice * (travellers.adults + travellers.children) * 100)} estimated`}
               </span>
               {unitPrice != null && <span className="text-muted"> ({formatINR(unitPrice * 100)} per person, {roomTypeLabels[roomType].toLowerCase()})</span>}
+              {travellers.infants > 0 && <span className="text-muted"> + {travellers.infants} infant{travellers.infants === 1 ? "" : "s"} (fare on request)</span>}
             </p>
           )}
           <div className="mt-4 flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">

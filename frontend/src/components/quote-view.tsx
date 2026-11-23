@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { BedDouble, CalendarDays, Check, CheckCircle2, CircleAlert, Loader2, Phone, Users } from "lucide-react";
+import { BedDouble, CalendarDays, PlaneTakeoff, Check, CheckCircle2, CircleAlert, Loader2, Phone, Users } from "lucide-react";
 import { formatINR, formatTravelMonth } from "@dilruba/shared/booking";
-import { formatDay, hotelCityLabels, type PublicQuote } from "@dilruba/shared/ops";
+import { cityLabel, formatDay, type PublicQuote } from "@dilruba/shared/ops";
 import { site, whatsappLink } from "@/lib/site";
 import { WhatsAppIcon } from "./icons";
 
@@ -74,7 +74,7 @@ export function QuoteView() {
   if (!quote) return <QuoteViewSkeleton />;
 
   const open = quote.status === "sent";
-  const travellers = `${quote.adults} adult${quote.adults === 1 ? "" : "s"}${quote.children ? `, ${quote.children} child${quote.children === 1 ? "" : "ren"}` : ""}`;
+  const travellers = `${quote.adults} adult${quote.adults === 1 ? "" : "s"}${quote.children ? `, ${quote.children} child${quote.children === 1 ? "" : "ren"}` : ""}${quote.infants ? `, ${quote.infants} infant${quote.infants === 1 ? "" : "s"}` : ""}`;
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
@@ -119,9 +119,9 @@ export function QuoteView() {
 
         {quote.hotels.length > 0 && (
           <div className="mt-8 grid gap-3 sm:grid-cols-2">
-            {quote.hotels.map((h) => (
-              <div key={h.city} className="rounded-2xl border-l-4 border-brand bg-sand p-4">
-                <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-brand"><BedDouble className="size-4" aria-hidden /> {hotelCityLabels[h.city]} hotel</p>
+            {quote.hotels.map((h, i) => (
+              <div key={i} className="rounded-2xl border-l-4 border-brand bg-sand p-4">
+                <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-brand"><BedDouble className="size-4" aria-hidden /> {cityLabel(h.city)} hotel</p>
                 <p className="mt-1 font-semibold">{h.name}</p>
                 {h.detail && <p className="text-sm text-muted">{h.detail}</p>}
               </div>
@@ -135,6 +135,22 @@ export function QuoteView() {
             <ul className="mt-3 grid gap-2 sm:grid-cols-2">
               {quote.inclusions.map((i) => (
                 <li key={i} className="flex gap-2 text-sm"><Check className="mt-0.5 size-4 shrink-0 text-[#1a9b4b]" aria-hidden /> {i}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {quote.flights.length > 0 && (
+          <div className="mt-8">
+            <h3 className="font-semibold">Flights</h3>
+            <ul className="mt-3 divide-y divide-line rounded-2xl border border-line">
+              {quote.flights.map((f, n) => (
+                <li key={n} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm">
+                  <span className="flex items-center gap-1.5 font-semibold text-brand"><PlaneTakeoff className="size-4" aria-hidden /> {f.label || `Flight ${n + 1}`}</span>
+                  {(f.airline || f.flightNo) && <span>{[f.airline, f.flightNo].filter(Boolean).join(" ")}</span>}
+                  {(f.from || f.to) && <span className="font-medium">{f.from || "—"} → {f.to || "—"}</span>}
+                  {(f.departs || f.arrives) && <span className="text-muted">{[f.departs, f.arrives].filter(Boolean).join(" → ")}</span>}
+                </li>
               ))}
             </ul>
           </div>

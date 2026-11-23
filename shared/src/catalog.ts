@@ -22,6 +22,14 @@ export const packageTiers = ["Economy", "Standard", "Deluxe", "Premium", "Season
 
 export type Hotel = { city: string; detail: string };
 export type ItineraryDay = { day: string; title: string; description: string };
+
+/** One flight: e.g. Onward, Saudia SV 763, Mumbai → Jeddah, 10 Dec 04:15 → 10 Dec 07:05. Free text throughout. */
+export type FlightLeg = { label: string; airline: string; flightNo: string; from: string; to: string; departs: string; arrives: string };
+
+const flightText = (max: number) => z.string().trim().max(max).default("");
+export const flightLegSchema = z
+  .object({ label: flightText(30), airline: flightText(60), flightNo: flightText(20), from: flightText(60), to: flightText(60), departs: flightText(40), arrives: flightText(40) })
+  .refine((f) => f.airline || f.flightNo || f.from || f.to, { message: "Each flight needs an airline, flight number or route" });
 export type Faq = { q: string; a: string };
 
 /** A package as the website shows it. `image` and `gallery` are image URLs. */
@@ -45,6 +53,7 @@ export type TravelPackage = {
   highlights: string[];
   hotels?: Hotel[];
   itinerary: ItineraryDay[];
+  flights?: FlightLeg[];
   inclusions: string[];
   exclusions: string[];
   documents: string[];
@@ -106,6 +115,7 @@ export const packageInputSchema = z
     highlights: list(200, "highlights"),
     hotels: z.array(z.object({ city: line(60), detail: line(200) })).max(10),
     itinerary: z.array(z.object({ day: line(30), title: line(120), description: line(1000) })).max(60),
+    flights: z.array(flightLegSchema).max(10).default([]),
     inclusions: list(200, "inclusions"),
     exclusions: list(200, "exclusions"),
     documents: list(200, "documents"),

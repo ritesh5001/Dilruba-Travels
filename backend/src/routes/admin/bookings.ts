@@ -1,6 +1,6 @@
 import { bookingStatuses, bookingStatusLabels, formatINR, formatTravelMonth, paymentMethodLabels, paymentMethods, type PaymentMethod } from "@dilruba/shared/booking";
 import type { AdminBooking, AdminBookingDetail, Paged } from "@dilruba/shared/crm";
-import { allRoomTypes, costInputSchema, defaultSettings, financialYear, formatDay, instalmentPlanSchema, roomTypeLabels, splitGst, supplierTypeForCost, todayIST, type InvoiceData } from "@dilruba/shared/ops";
+import { allRoomTypes, costInputSchema, paxTypeOf, defaultSettings, financialYear, formatDay, instalmentPlanSchema, roomTypeLabels, splitGst, supplierTypeForCost, todayIST, type InvoiceData } from "@dilruba/shared/ops";
 import { site } from "@dilruba/shared/site";
 import { Router, type Response } from "express";
 import { sql } from "kysely";
@@ -147,6 +147,7 @@ const updateSchema = z
     travelMonth: z.string().trim().regex(/^\d{4}-\d{2}$/).nullable().optional(),
     adults: z.coerce.number().int().min(1).max(50).optional(),
     children: z.coerce.number().int().min(0).max(50).optional(),
+    infants: z.coerce.number().int().min(0).max(20).optional(),
     departureId: z.coerce.number().int().positive().nullable().optional(),
     notifyCustomer: z.boolean().default(true),
   })
@@ -208,6 +209,7 @@ bookingsAdminRouter.patch("/:id", requirePermission("bookings.write", "payments.
     changed(data.travelMonth, before.travel_month) ||
     changed(data.adults, before.adults) ||
     changed(data.children, before.children) ||
+    changed(data.infants, before.infants) ||
     changed(data.departureId, before.departure_id);
   if (priceChanged && !userCan(res, "payments.write")) return void res.status(403).json({ ok: false, error: "Only accounts or a manager can change prices" });
   if (tripChanged && !userCan(res, "bookings.write")) return void res.status(403).json({ ok: false, error: "Only operations or a manager can change the trip details or status" });
@@ -253,6 +255,7 @@ bookingsAdminRouter.patch("/:id", requirePermission("bookings.write", "payments.
         travel_month: data.travelMonth,
         adults: data.adults,
         children: data.children,
+        infants: data.infants,
         departure_id: departureId,
         updated_at: new Date(),
       })
@@ -274,7 +277,9 @@ bookingsAdminRouter.patch("/:id", requirePermission("bookings.write", "payments.
     if (b.package_category !== before.package_category || b.package_slug !== before.package_slug) changes.push("package link updated");
     if (b.package_title !== before.package_title) changes.push(`package → ${b.package_title}`);
     if (b.travel_month !== before.travel_month) changes.push(`travel month → ${b.travel_month ?? "flexible"}`);
-    if (b.adults !== before.adults || b.children !== before.children) changes.push(`travellers → ${b.adults} adults, ${b.children} children`);
+    if (b.adults !== before.adults || b.children !== before.children || b.infants !== before.infants) {
+      changes.push(`travellers → ${b.adults} adults, ${b.children} children${b.infants ? `, ${b.infants} infants` : ""}`);
+    }
     if (b.departure_id !== before.departure_id) changes.push(b.departure_id ? `departure #${b.departure_id}` : "removed from departure");
     if (changes.length) await addEvent(trx, { booking_id: id, customer_id: b.customer_id, author: me.name, body: `${me.name} updated: ${changes.join("; ")}.` });
     return b;
@@ -540,17 +545,13 @@ async function invoiceData(id: number): Promise<InvoiceData | null> {
   if (!b || b.total_amount === null) return null;
   const [settings, travellers, payments, quote] = await Promise.all([
     getSettings(),
-    db.selectFrom("travellers").select(["full_name", "date_of_birth", "passport_number", "nationality", "room_type"]).where("booking_id", "=", id).orderBy("id").execute(),
+    db.selectFrom("travellers").select(["full_name", "date_of_birth", "pax_type", "passport_number", "nationality", "room_type"]).where("booking_id", "=", id).orderBy("id").execute(),
     db.selectFrom("payments").selectAll().where("booking_id", "=", id).where("status", "=", "paid").orderBy("paid_at").execute(),
     db.selectFrom("quotes").select(["items", "discount"]).where("booking_id", "=", id).executeTakeFirst(),
   ]);
-  // Age on the travel date (or today): under 2 is an infant, under 12 a child.
+  // As set on the traveller, or from their age on the travel date (or today).
   const onDate = b.departure_start ?? todayIST();
-  const paxType = (dob: string | null) => {
-    if (!dob) return "Adult" as const;
-    const age = Number(onDate.slice(0, 4)) - Number(dob.slice(0, 4)) - (onDate.slice(5) < dob.slice(5) ? 1 : 0);
-    return age < 2 ? ("Infant" as const) : age < 12 ? ("Child" as const) : ("Adult" as const);
-  };
+  const typeName = { adult: "Adult", child: "Child", infant: "Infant" } as const;
   // The quote's lines when the booking still has the quoted price; otherwise the package per person.
   const pax = b.adults + b.children;
   const quoted = quote && quote.items.reduce((sum, i) => sum + i.quantity * i.unitPrice, 0) - quote.discount === b.total_amount;
@@ -587,9 +588,10 @@ async function invoiceData(id: number): Promise<InvoiceData | null> {
       departure: b.departure_title && b.departure_start ? `${b.departure_title} (${formatDay(b.departure_start)})` : null,
       adults: b.adults,
       children: b.children,
+      infants: b.infants,
       roomType: b.room_type,
     },
-    travellers: travellers.map((t) => ({ name: t.full_name, type: paxType(t.date_of_birth), passport: t.passport_number, nationality: t.nationality, room: t.room_type })),
+    travellers: travellers.map((t) => ({ name: t.full_name, type: typeName[paxTypeOf({ paxType: t.pax_type, dateOfBirth: t.date_of_birth }, onDate)], passport: t.passport_number, nationality: t.nationality, room: t.room_type })),
     items,
     packagePrice: b.total_amount,
     gst,

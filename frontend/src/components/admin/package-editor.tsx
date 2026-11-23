@@ -12,10 +12,12 @@ import {
   packageTiers,
   slugify,
   type AdminPackage,
+  type FlightLeg,
   type CategorySlug,
   type PackageInput,
 } from "@dilruba/shared/catalog";
 import { adminFetch, clearAdminCache, useAction } from "@/lib/admin-api";
+import { FlightsEditor, filledFlights } from "./flights-editor";
 import { ImagePicker } from "./image-picker";
 import { Card, ErrorBox } from "./ui";
 
@@ -49,6 +51,7 @@ export type Draft = {
   documents: string;
   hotels: Hotel[];
   itinerary: Day[];
+  flights: FlightLeg[];
   faqs: Faq[];
 };
 
@@ -78,6 +81,7 @@ export function blankDraft(category: CategorySlug): Draft {
     documents: "",
     hotels: [],
     itinerary: [{ day: "Day 1", title: "", description: "" }],
+    flights: [],
     faqs: [],
   };
 }
@@ -109,6 +113,7 @@ export function draftFromPackage(p: AdminPackage): Draft {
     documents: lines(p.documents),
     hotels: p.hotels ?? [],
     itinerary: p.itinerary,
+    flights: p.flights ?? [],
     faqs: p.faqs ?? [],
   };
 }
@@ -143,6 +148,7 @@ function toInput(d: Draft) {
     // Ignore rows left completely empty.
     hotels: d.hotels.filter((h) => !isBlankRow(h)),
     itinerary: d.itinerary.filter((r) => !isBlankRow(r)),
+    flights: filledFlights(d.flights),
     faqs: d.faqs.filter((f) => !isBlankRow(f)),
   };
 }
@@ -318,6 +324,11 @@ export function PackageEditor({ initial, id }: { initial: Draft; id?: number }) 
               </div>
             )}
           />
+
+          <Card title="Flight details">
+            <FlightsEditor idPrefix="pk-flight" flights={d.flights} onChange={(flights) => set("flights", flights)} />
+            <p className="mt-2 text-xs text-muted">Shown on the package page and copied into quotes for this package (where you can change them).</p>
+          </Card>
 
           <Rows
             title="Itinerary"

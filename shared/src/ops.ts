@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { LeadStatus } from "./booking.ts";
-import { categorySlugs, type CategorySlug } from "./catalog.ts";
+import { categorySlugs, flightLegSchema, type CategorySlug, type FlightLeg } from "./catalog.ts";
 
 // Operations: staff, departures, travellers, quotes, instalments, costs, settings and reports.
 // Money is in paise between the API and database; admin forms send rupees where noted.
@@ -230,10 +230,34 @@ export type PublicDeparture = { id: number; title: string; startDate: string; en
 
 export type TravellerDocument = { id: number; kind: DocumentKind; filename: string; size: number; createdAt: string; uploadedBy: string | null };
 
+export const nameTitles = ["Mr", "Mrs", "Ms", "Miss", "Master", "Dr"] as const;
+export type NameTitle = (typeof nameTitles)[number];
+
+export const paxTypes = ["adult", "child", "infant"] as const;
+export type PaxType = (typeof paxTypes)[number];
+export const paxTypeLabels: Record<PaxType, string> = { adult: "Adult", child: "Child (2–11)", infant: "Infant (under 2)" };
+
+/** Age on a date, from a YYYY-MM-DD date of birth. */
+export function ageOn(dob: string, on: string) {
+  return Number(on.slice(0, 4)) - Number(dob.slice(0, 4)) - (on.slice(5) < dob.slice(5) ? 1 : 0);
+}
+
+/** The traveller's type as set, or from their age on the travel date (adult when unknown). */
+export function paxTypeOf(t: { paxType: PaxType | null; dateOfBirth: string | null }, on: string): PaxType {
+  if (t.paxType) return t.paxType;
+  if (!t.dateOfBirth) return "adult";
+  const age = ageOn(t.dateOfBirth, on);
+  return age < 2 ? "infant" : age < 12 ? "child" : "adult";
+}
+
 export type AdminTraveller = {
   id: number;
   bookingId: number;
   fullName: string;
+  title: NameTitle | null;
+  firstName: string | null;
+  lastName: string | null;
+  paxType: PaxType | null;
   gender: (typeof genders)[number] | null;
   dateOfBirth: string | null;
   phone: string | null;
@@ -251,8 +275,14 @@ export type AdminTraveller = {
   documents: TravellerDocument[];
 };
 
-export const travellerInputSchema = z.object({
-  fullName: z.string().trim().min(2, "Enter the name as on the passport").max(120),
+export const travellerInputSchema = z
+  .object({
+  title: z.union([z.enum(nameTitles), z.literal("")]).optional().transform((v) => v || null),
+  firstName: optionalText(60),
+  lastName: optionalText(60),
+  /** Older clients send the whole name; with a first name it's built from title, first and last. */
+  fullName: z.string().trim().max(120).optional(),
+  paxType: z.union([z.enum(paxTypes), z.literal("")]).optional().transform((v) => v || null),
   gender: z.union([z.enum(genders), z.literal("")]).optional().transform((v) => v || null),
   dateOfBirth: optionalDate,
   phone: optionalText(30),
@@ -272,7 +302,9 @@ export const travellerInputSchema = z.object({
   roomLabel: optionalText(40),
   busSeat: optionalText(20),
   notes: optionalText(1000),
-});
+  })
+  .transform((t) => ({ ...t, fullName: t.firstName ? [t.title, t.firstName, t.lastName].filter(Boolean).join(" ") : (t.fullName ?? "") }))
+  .refine((t) => t.fullName.length >= 2, { message: "Enter the first name as on the passport", path: ["firstName"] });
 export type TravellerInput = z.input<typeof travellerInputSchema>;
 
 /** Why a passport needs attention, or null if it's fine for this trip. */
@@ -364,6 +396,11 @@ export type AdminSupplier = {
   contactPerson: string | null;
   phone: string | null;
   email: string | null;
+  gstin: string | null;
+  pan: string | null;
+  address: string | null;
+  /** How to pay them: bank, account number, IFSC, UPI. */
+  bankDetails: string | null;
   notes: string | null;
   active: boolean;
   /** All costs booked with this supplier, what we've paid them, and what we still owe (paise). */
@@ -397,6 +434,22 @@ export const supplierInputSchema = z.object({
   contactPerson: optionalText(120),
   phone: optionalText(30),
   email: z.union([z.email("Enter a valid email").trim().max(160), z.literal("")]).optional().transform((v) => v || null),
+  gstin: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^$|^[0-9A-Z]{15}$/, "A GSTIN is 15 letters and numbers")
+    .optional()
+    .transform((v) => v || null),
+  pan: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^$|^[A-Z]{5}[0-9]{4}[A-Z]$/, "A PAN looks like ABCDE1234F")
+    .optional()
+    .transform((v) => v || null),
+  address: optionalText(400),
+  bankDetails: optionalText(600),
   notes: optionalText(1000),
   active: z.boolean().default(true),
 });
@@ -427,6 +480,7 @@ export type AdminQuote = {
   id: number;
   reference: string;
   status: QuoteStatus;
+  kind: QuoteKind;
   title: string;
   customer: { id: number; name: string; phone: string; email: string | null };
   leadId: number | null;
@@ -436,6 +490,7 @@ export type AdminQuote = {
   travelMonth: string | null;
   adults: number;
   children: number;
+  infants: number;
   items: QuoteItem[];
   discount: number;
   deposit: number | null;
@@ -443,6 +498,7 @@ export type AdminQuote = {
   inclusions: string[];
   itinerary: ItineraryDay[];
   hotels: QuoteHotel[];
+  flights: FlightLeg[];
   gstEnabled: boolean;
   tcsEnabled: boolean;
   message: string | null;
@@ -460,21 +516,30 @@ export type AdminQuote = {
 /** Admin form: prices in rupees. */
 // ---------------- Hotels ----------------
 
-export const hotelCities = ["makkah", "madinah"] as const;
-export type HotelCity = (typeof hotelCities)[number];
-export const hotelCityLabels: Record<HotelCity, string> = { makkah: "Makkah", madinah: "Madinah" };
+/** Hotels can be in any city; these two are always offered first. */
+export const mainHotelCities = ["Makkah", "Madinah"] as const;
+/** "makkah" (older records) → "Makkah"; any other city as written. */
+export const cityLabel = (city: string) => {
+  const c = city.trim();
+  return c.length ? c[0]!.toUpperCase() + c.slice(1) : c;
+};
 
-export type AdminHotel = { id: number; city: HotelCity; name: string; detail: string | null };
+export type AdminHotel = { id: number; city: string; name: string; detail: string | null };
 
 export const hotelInputSchema = z.object({
-  city: z.enum(hotelCities),
+  city: z.string().trim().min(2, "Enter the city").max(60),
   name: z.string().trim().min(2, "Enter the hotel name").max(120),
   detail: optionalText(200),
 });
 
 /** A hotel as written on a quote (copied, so later edits don't change sent quotes). */
-export type QuoteHotel = { city: HotelCity; name: string; detail: string | null };
+export type QuoteHotel = { city: string; name: string; detail: string | null };
 export type ItineraryDay = { day: string; title: string; description: string };
+
+/** What a quote is for: picks which packages are offered, or a fully custom quote. */
+export const quoteKinds = ["umrah", "turkey", "custom"] as const;
+export type QuoteKind = (typeof quoteKinds)[number];
+export const quoteKindLabels: Record<QuoteKind, string> = { umrah: "Umrah", turkey: "Turkey", custom: "Custom (build your own)" };
 
 export const quoteInputSchema = z.object({
   leadId: z.coerce.number().int().positive().nullable().optional(),
@@ -486,8 +551,10 @@ export const quoteInputSchema = z.object({
     .union([z.string().trim().regex(/^\d{4}-\d{2}$/), z.literal("")])
     .optional()
     .transform((v) => v || null),
+  kind: z.enum(quoteKinds).default("custom"),
   adults: z.coerce.number().int().min(1).max(200),
   children: z.coerce.number().int().min(0).max(200),
+  infants: z.coerce.number().int().min(0).max(200).default(0),
   items: z
     .array(z.object({ label: z.string().trim().min(1, "Describe each line").max(160), quantity: z.coerce.number().int().min(1).max(500), unitPrice: rupees }))
     .min(1, "Add at least one price line")
@@ -499,7 +566,11 @@ export const quoteInputSchema = z.object({
     .array(z.object({ day: z.string().trim().min(1, "Give each itinerary day a label").max(30), title: z.string().trim().min(1, "Give each itinerary day a title").max(120), description: z.string().trim().max(1000).default("") }))
     .max(60)
     .default([]),
-  hotels: z.array(z.object({ city: z.enum(hotelCities), name: z.string().trim().min(1).max(120), detail: z.string().trim().max(200).nullable().default(null) })).max(4).default([]),
+  hotels: z
+    .array(z.object({ city: z.string().trim().min(1, "Give each hotel a city").max(60), name: z.string().trim().min(1, "Give each hotel a name").max(120), detail: z.string().trim().max(200).nullable().default(null) }))
+    .max(12)
+    .default([]),
+  flights: z.array(flightLegSchema).max(10).default([]),
   /** Prices include GST (shown on the quote and the booking's invoice). */
   gstEnabled: z.boolean().default(false),
   /** TCS is added on the booking. */
@@ -512,6 +583,7 @@ export type QuoteInput = z.input<typeof quoteInputSchema>;
 export type PublicQuote = {
   reference: string;
   status: QuoteStatus;
+  kind: QuoteKind;
   title: string;
   customerName: string;
   customerPhone: string;
@@ -521,6 +593,7 @@ export type PublicQuote = {
   departure: { title: string; startDate: string; endDate: string | null } | null;
   adults: number;
   children: number;
+  infants: number;
   items: QuoteItem[];
   discount: number;
   total: number;
@@ -528,6 +601,7 @@ export type PublicQuote = {
   inclusions: string[];
   itinerary: ItineraryDay[];
   hotels: QuoteHotel[];
+  flights: FlightLeg[];
   /** GST rate (%) when the quote says prices include GST. */
   gstRate: number | null;
   /** TCS rate (%) when TCS is added on the booking. */
@@ -647,7 +721,7 @@ export type InvoiceData = {
   date: string | null;
   seller: { legalName: string; address: string; gstin: string; bankDetails: string; terms: string; phone: string; email: string };
   buyer: { name: string; phone: string; email: string | null };
-  booking: { reference: string; packageTitle: string; travelMonth: string | null; departure: string | null; adults: number; children: number; roomType: RoomType | null };
+  booking: { reference: string; packageTitle: string; travelMonth: string | null; departure: string | null; adults: number; children: number; infants: number; roomType: RoomType | null };
   travellers: { name: string; type: "Adult" | "Child" | "Infant"; passport: string | null; nationality: string; room: RoomType | null }[];
   /** What the price is made of (incl. GST): the accepted quote's lines, or the package per person. */
   items: { description: string; quantity: number; rate: number; amount: number }[];

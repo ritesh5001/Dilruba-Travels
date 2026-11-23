@@ -152,7 +152,7 @@ export function BookingStatus() {
 
   if (!booking) return <BookingStatusSkeleton />;
 
-  const travellers = `${booking.adults} adult${booking.adults === 1 ? "" : "s"}${booking.children ? `, ${booking.children} child${booking.children === 1 ? "" : "ren"}` : ""}`;
+  const travellers = `${booking.adults} adult${booking.adults === 1 ? "" : "s"}${booking.children ? `, ${booking.children} child${booking.children === 1 ? "" : "ren"}` : ""}${booking.infants ? `, ${booking.infants} infant${booking.infants === 1 ? "" : "s"}` : ""}`;
   const depositStage = booking.depositAmount !== null && booking.amountPaid < booking.depositAmount;
   const canPayFull = booking.balance !== null && booking.balance > booking.dueNow;
 

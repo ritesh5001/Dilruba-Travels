@@ -1,5 +1,6 @@
 import type { BookingStatus, LeadStatus } from "@dilruba/shared/booking";
-import type { CostCategory, DepartureStatus, DocumentKind, HotelCity, ItineraryDay, QuoteHotel, QuoteItem, QuoteStatus, RoomType, StaffRole, SupplierType, VisaStatus } from "@dilruba/shared/ops";
+import type { FlightLeg } from "@dilruba/shared/catalog";
+import type { CostCategory, DepartureStatus, DocumentKind, ItineraryDay, PaxType, QuoteHotel, QuoteItem, QuoteKind, QuoteStatus, RoomType, StaffRole, SupplierType, VisaStatus } from "@dilruba/shared/ops";
 import type { ColumnType, Generated, Insertable, Selectable } from "kysely";
 
 type CreatedAt = ColumnType<Date, Date | string | undefined, never>;
@@ -53,6 +54,7 @@ export interface BookingTable {
   travel_month: string | null;
   adults: number;
   children: number;
+  infants: ColumnType<number, number | undefined, number>;
   customer_notes: string | null;
   mobile: string | null;
   passport_number: string | null;
@@ -140,6 +142,7 @@ export interface PackageTable {
   highlights: Json<string[]>;
   hotels: Json<{ city: string; detail: string }[]>;
   itinerary: Json<{ day: string; title: string; description: string }[]>;
+  flights: ColumnType<FlightLeg[], string | undefined, string>;
   inclusions: Json<string[]>;
   exclusions: Json<string[]>;
   documents: Json<string[]>;
@@ -185,7 +188,13 @@ export interface DepartureTable {
 export interface TravellerTable {
   id: Generated<number>;
   booking_id: number;
+  /** "Mr Kamran Shaikh": built from title, first and last name when they're given. */
   full_name: string;
+  title: string | null;
+  first_name: string | null;
+  last_name: string | null;
+  /** Null: worked out from the date of birth. */
+  pax_type: PaxType | null;
   gender: string | null;
   date_of_birth: DateColumn | null;
   phone: string | null;
@@ -263,6 +272,9 @@ export interface QuoteTable {
   inclusions: Json<string[]>;
   itinerary: ColumnType<ItineraryDay[], string | undefined, string>;
   hotels: ColumnType<QuoteHotel[], string | undefined, string>;
+  kind: ColumnType<QuoteKind, QuoteKind | undefined, QuoteKind>;
+  flights: ColumnType<FlightLeg[], string | undefined, string>;
+  infants: ColumnType<number, number | undefined, number>;
   gst_enabled: ColumnType<boolean, boolean | undefined, boolean>;
   tcs_enabled: ColumnType<boolean, boolean | undefined, boolean>;
   message: string | null;
@@ -304,6 +316,10 @@ export interface SupplierTable {
   name: string;
   type: ColumnType<SupplierType, SupplierType | undefined, SupplierType>;
   contact_person: string | null;
+  gstin: string | null;
+  pan: string | null;
+  address: string | null;
+  bank_details: string | null;
   phone: string | null;
   email: string | null;
   notes: string | null;
@@ -329,7 +345,8 @@ export interface SupplierPaymentTable {
 
 export interface HotelTable {
   id: Generated<number>;
-  city: HotelCity;
+  /** Any city; older rows say "makkah" / "madinah". */
+  city: string;
   name: string;
   /** Distance and notes, e.g. "650 m · easy walking distance". */
   detail: string | null;

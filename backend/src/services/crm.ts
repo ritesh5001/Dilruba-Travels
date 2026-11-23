@@ -83,6 +83,7 @@ export function toPublicBooking(b: Booking, c: Customer, payments: Payment[], ex
     travelMonth: b.travel_month,
     adults: b.adults,
     children: b.children,
+    infants: b.infants,
     name: c.name,
     totalAmount: b.total_amount,
     depositAmount: b.deposit_amount,

@@ -235,7 +235,7 @@ reportsRouter.get("/audience", requireReports, async (req, res) => {
 
 // ---------------- CSV exports ----------------
 
-function csv(res: Response, filename: string, header: string[], rows: unknown[][]) {
+export function csv(res: Response, filename: string, header: string[], rows: unknown[][]) {
   // Quote every cell; a leading = + - @ is neutralised so spreadsheets don't run it as a formula.
   const cell = (v: unknown) => {
     let s = v === null || v === undefined ? "" : v instanceof Date ? v.toISOString() : String(v);

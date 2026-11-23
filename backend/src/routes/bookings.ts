@@ -84,6 +84,7 @@ bookingsRouter.post(
             travel_month: departure?.start_date.slice(0, 7) ?? data.travelMonth,
             adults: data.adults,
             children: data.children,
+            infants: data.infants,
             customer_notes: data.notes ?? null,
             mobile: data.mobile ?? null,
             passport_number: data.passportNumber?.toUpperCase() ?? null,
@@ -95,6 +96,23 @@ bookingsRouter.post(
           })
           .returningAll()
           .executeTakeFirstOrThrow();
+        // The lead traveller as typed (title, first and last name, passport) starts the traveller list.
+        if (data.firstName) {
+          await trx
+            .insertInto("travellers")
+            .values({
+              booking_id: booking.id,
+              full_name: [data.title, data.firstName, data.lastName].filter(Boolean).join(" "),
+              title: data.title ?? null,
+              first_name: data.firstName,
+              last_name: data.lastName || null,
+              pax_type: "adult",
+              phone: data.mobile ?? data.phone,
+              passport_number: data.passportNumber?.toUpperCase().replace(/\s+/g, "") ?? null,
+              room_type: data.roomType ?? null,
+            })
+            .execute();
+        }
         const extras = [departure && `departure: ${departure.title}`, referrer && `referred by ${referrer.name}`].filter(Boolean);
         await addEvent(trx, { booking_id: booking.id, customer_id: customer.id, body: `Booking requested on the website${extras.length ? ` (${extras.join("; ")})` : ""}.` });
         return { booking, customer };
@@ -108,7 +126,7 @@ bookingsRouter.post(
       await notifyAdmin(adminNewBookingEmail(booking, customer));
       await notify(
         { roles: ["owner", "manager", "operations"] },
-        { type: "booking", title: `New booking request: ${customer.name}`, body: `${booking.package_title} · ${booking.adults + booking.children} travellers${departure ? ` · ${departure.title}` : ""}`, link: `/admin/bookings/${booking.id}` },
+        { type: "booking", title: `New booking request: ${customer.name}`, body: `${booking.package_title} · ${booking.adults + booking.children + booking.infants} travellers${departure ? ` · ${departure.title}` : ""}`, link: `/admin/bookings/${booking.id}` },
       );
     })().catch((err: unknown) => console.error("[bookings] after-booking tasks failed:", err));
 

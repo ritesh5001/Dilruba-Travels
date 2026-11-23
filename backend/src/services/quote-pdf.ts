@@ -1,7 +1,7 @@
 import PDFDocument from "pdfkit";
 import { fileURLToPath } from "node:url";
 import type { Response } from "express";
-import { defaultSettings, formatDay, hotelCityLabels, type PublicQuote, type Settings } from "@dilruba/shared/ops";
+import { defaultSettings, formatDay, cityLabel, type PublicQuote, type Settings } from "@dilruba/shared/ops";
 import { formatTravelMonth } from "@dilruba/shared/booking";
 import { fullAddress, site } from "@dilruba/shared/site";
 
@@ -99,7 +99,7 @@ export function quotePdf(q: PublicQuote, settings: Settings): Promise<Buffer> {
 
   // ---- Pilgrim details
   section("PILGRIM & TRAVELER INFORMATION");
-  const pax = `${q.adults} Adult${q.adults === 1 ? "" : "s"}${q.children ? `, ${q.children} Child${q.children === 1 ? "" : "ren"}` : ""}`;
+  const pax = `${q.adults} Adult${q.adults === 1 ? "" : "s"}${q.children ? `, ${q.children} Child${q.children === 1 ? "" : "ren"}` : ""}${q.infants ? `, ${q.infants} Infant${q.infants === 1 ? "" : "s"}` : ""}`;
   const travel = q.departure
     ? `${formatDay(q.departure.startDate)}${q.departure.endDate ? ` – ${formatDay(q.departure.endDate)}` : ""}`
     : formatTravelMonth(q.travelMonth);
@@ -122,23 +122,61 @@ export function quotePdf(q: PublicQuote, settings: Settings): Promise<Buffer> {
   text(q.title, M + 100, py, { size: 9, width: W - 100 });
   doc.y += 4;
 
-  // ---- Hotels: one box per city, side by side (as on the package sheets)
+  // ---- Hotels: two boxes per row (as on the package sheets), any city
   if (q.hotels.length) {
     doc.y += 12;
     const boxW = q.hotels.length > 1 ? (W - 12) / 2 : W;
-    const heights = q.hotels.map((h) => 40 + (h.detail ? 12 : 0));
-    const h = Math.max(...heights);
-    room(h);
-    const top = doc.y;
-    q.hotels.slice(0, 2).forEach((hotel, i) => {
-      const x = M + i * (boxW + 12);
-      doc.roundedRect(x, top, boxW, h, 5).lineWidth(0.8).fillAndStroke(tealTint, "#bfe3dc");
-      doc.rect(x, top, 3.5, h).fill(teal);
-      text(`${hotelCityLabels[hotel.city].toUpperCase()} ACCOMMODATION`, x + 14, top + 8, { font: "bold", size: 8.5, color: teal });
-      text(hotel.name, x + 14, top + 21, { font: "bold", size: 10.5, width: boxW - 24, height: 15, ellipsis: true });
-      if (hotel.detail) text(hotel.detail, x + 14, top + 37, { size: 8, color: muted, width: boxW - 24, height: 12, ellipsis: true });
+    for (let i = 0; i < q.hotels.length; i += 2) {
+      const pair = q.hotels.slice(i, i + 2);
+      const h = Math.max(...pair.map((hotel) => 40 + (hotel.detail ? 12 : 0)));
+      room(h);
+      const top = doc.y;
+      pair.forEach((hotel, j) => {
+        const x = M + j * (boxW + 12);
+        doc.roundedRect(x, top, boxW, h, 5).lineWidth(0.8).fillAndStroke(tealTint, "#bfe3dc");
+        doc.rect(x, top, 3.5, h).fill(teal);
+        text(`${cityLabel(hotel.city).toUpperCase()} ACCOMMODATION`, x + 14, top + 8, { font: "bold", size: 8.5, color: teal, width: boxW - 24, height: 12, ellipsis: true });
+        text(hotel.name, x + 14, top + 21, { font: "bold", size: 10.5, width: boxW - 24, height: 15, ellipsis: true });
+        if (hotel.detail) text(hotel.detail, x + 14, top + 37, { size: 8, color: muted, width: boxW - 24, height: 12, ellipsis: true });
+      });
+      doc.y = top + h + 8;
+    }
+    doc.y -= 8;
+  }
+
+  // ---- Flights
+  if (q.flights.length) {
+    section("FLIGHT DETAILS");
+    const fc = [
+      { title: "", w: 70 },
+      { title: "Airline / Flight", w: 130 },
+      { title: "From", w: 0 },
+      { title: "To", w: 0 },
+      { title: "Departs", w: 85 },
+      { title: "Arrives", w: 85 },
+    ];
+    const flex = (W - fc.reduce((n, c) => n + c.w, 0)) / 2;
+    let x = M;
+    const cols = fc.map((c) => {
+      const col = { ...c, x, w: c.w || flex };
+      x += col.w;
+      return col;
     });
-    doc.y = top + h;
+    room(20);
+    const hy = doc.y;
+    doc.rect(M, hy, W, 18).fill(teal);
+    cols.forEach((c) => text(c.title, c.x + 6, hy + 4, { font: "bold", size: 8, color: "#ffffff", width: c.w - 8, height: 11, ellipsis: true }));
+    doc.y = hy + 18;
+    q.flights.forEach((f, i) => {
+      const values = [f.label, [f.airline, f.flightNo].filter(Boolean).join(" "), f.from, f.to, f.departs, f.arrives];
+      room(22);
+      const top = doc.y;
+      if (i % 2) doc.rect(M, top, W, 22).fill("#f7fbfa");
+      cols.forEach((c, j) => text(values[j] || "—", c.x + 6, top + 6, { font: j === 0 ? "bold" : "body", size: 8.5, color: j === 0 ? tealDark : ink, width: c.w - 8, height: 12, ellipsis: true }));
+      doc.moveTo(M, top + 22).lineTo(M + W, top + 22).lineWidth(0.6).strokeColor(line).stroke();
+      doc.y = top + 22;
+    });
+    doc.y += 4;
   }
 
   // ---- Billing table

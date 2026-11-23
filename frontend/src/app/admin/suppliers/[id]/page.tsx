@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { Ban, Loader2, Mail, Pencil, Phone, Trash2 } from "lucide-react";
+import { Ban, Check, Copy, Download, Loader2, Mail, Pencil, Phone, Trash2 } from "lucide-react";
 import { formatINR, paymentMethodLabels, paymentMethods } from "@dilruba/shared/booking";
-import { costCategoryLabels, formatDay, supplierTypeLabels, todayIST, type AdminSupplierDetail } from "@dilruba/shared/ops";
+import { costCategories, costCategoryLabels, formatDay, supplierTypeLabels, todayIST, type AdminSupplierDetail } from "@dilruba/shared/ops";
+import type { AdminBooking, Paged } from "@dilruba/shared/crm";
 import { adminFetch, useAction, useAdminData } from "@/lib/admin-api";
 import { WhatsAppIcon } from "@/components/icons";
 import { SupplierForm } from "@/components/admin/supplier-form";
@@ -53,6 +54,7 @@ export default function SupplierDetailPage() {
               </>
             )}
             {s.email && <a href={`mailto:${s.email}`} className="btn btn-outline !py-2"><Mail className="size-4" aria-hidden /> Email</a>}
+            <a href={`/api/admin/suppliers/${id}/statement.csv`} className="btn btn-outline !py-2"><Download className="size-4" aria-hidden /> Statement</a>
             {!editing && <button type="button" onClick={() => setEditing(true)} className="btn btn-outline !py-2"><Pencil className="size-4" aria-hidden /> Edit</button>}
             {can("delete") && (
               <button
@@ -219,16 +221,100 @@ export default function SupplierDetailPage() {
               <p className="text-xs text-muted">Payments clear this supplier&apos;s oldest unpaid costs first.</p>
             </form>
           </Card>
+          <AddCost supplierName={s.name} supplierId={s.id} busy={action.busy} onAdded={async (message) => { await reload(); setFlash(message); }} onError={action.setError} />
           <Card title="Details">
             <div className="grid gap-3">
               <Field label="Contact person">{s.contactPerson ?? "—"}</Field>
               <Field label="Phone">{s.phone ?? "—"}</Field>
               <Field label="Email">{s.email ?? "—"}</Field>
+              {(s.gstin || s.pan) && <Field label="GSTIN / PAN">{[s.gstin, s.pan].filter(Boolean).join(" · ")}</Field>}
+              {s.address && <Field label="Address"><span className="whitespace-pre-wrap">{s.address}</span></Field>}
+              <Field label="Bank details">{s.bankDetails ? <CopyBlock text={s.bankDetails} /> : <span className="text-muted">Not added yet: use Edit.</span>}</Field>
               <Field label="Notes"><span className="whitespace-pre-wrap">{s.notes ?? "—"}</span></Field>
             </div>
           </Card>
         </div>
       </div>
     </>
+  );
+}
+
+/** Bank details with a copy button, for paying the supplier from net banking. */
+function CopyBlock({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="rounded-xl bg-sand p-3">
+      <p className="whitespace-pre-wrap text-sm">{text}</p>
+      <button
+        type="button"
+        onClick={async () => {
+          await navigator.clipboard.writeText(text);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 2000);
+        }}
+        className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-brand"
+      >
+        {copied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />} {copied ? "Copied" : "Copy"}
+      </button>
+    </div>
+  );
+}
+
+/** A bill from this supplier for one booking, found by its reference (e.g. DTUTSVPV). */
+function AddCost({ supplierId, supplierName, busy, onAdded, onError }: { supplierId: number; supplierName: string; busy: boolean; onAdded: (message: string) => Promise<void>; onError: (message: string | null) => void }) {
+  const [saving, setSaving] = useState(false);
+  return (
+    <Card title="Add a cost">
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const form = e.currentTarget;
+          const f = new FormData(form);
+          const ref = String(f.get("reference")).trim().toUpperCase();
+          onError(null);
+          setSaving(true);
+          try {
+            const found = await adminFetch<Paged<AdminBooking>>(`/bookings?q=${encodeURIComponent(ref)}`);
+            const booking = found.items.find((b) => b.reference === ref);
+            if (!booking) throw new Error(`No booking with reference ${ref}. Check it on the Bookings page.`);
+            await adminFetch(`/bookings/${booking.id}/costs`, {
+              method: "POST",
+              body: { category: f.get("category"), supplierId, amount: Number(f.get("amount")), note: String(f.get("note")) },
+            });
+            form.reset();
+            await onAdded(`Cost added to ${booking.reference} (${booking.customer.name}).`);
+          } catch (err) {
+            onError(err instanceof Error ? err.message : "Couldn't add the cost");
+          } finally {
+            setSaving(false);
+          }
+        }}
+        className="grid gap-3"
+      >
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="sc-ref" className="label">Booking ref.</label>
+            <input id="sc-ref" name="reference" required minLength={6} maxLength={12} placeholder="DTUTSVPV" className="field uppercase" />
+          </div>
+          <div>
+            <label htmlFor="sc-amount" className="label">Amount (₹)</label>
+            <input id="sc-amount" name="amount" type="number" min="1" step="1" required className="field" />
+          </div>
+        </div>
+        <div>
+          <label htmlFor="sc-cat" className="label">For</label>
+          <select id="sc-cat" name="category" defaultValue="hotel" className="field appearance-none">
+            {costCategories.map((c) => <option key={c} value={c}>{costCategoryLabels[c]}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="sc-note" className="label">Note <span className="font-normal text-muted">(invoice no., rooms…)</span></label>
+          <input id="sc-note" name="note" maxLength={300} className="field" />
+        </div>
+        <button type="submit" disabled={busy || saving} className="btn btn-outline disabled:opacity-50">
+          {saving && <Loader2 className="size-4 animate-spin" aria-hidden />} Add cost from {supplierName}
+        </button>
+      </form>
+    </Card>
   );
 }

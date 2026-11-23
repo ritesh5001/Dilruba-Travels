@@ -212,7 +212,7 @@ export default function BookingDetailPage() {
               <Field label="Package">{b.packageSlug && b.packageCategory ? <Link href={`/packages/${b.packageCategory}/${b.packageSlug}`} target="_blank" className="hover:text-brand">{b.packageTitle}</Link> : b.packageTitle}</Field>
               <Field label="Travel month">{formatTravelMonth(b.travelMonth)}</Field>
               {b.departure && <Field label="Group date"><Link href={`/admin/departures/${b.departure.id}`} className="hover:text-brand">{b.departure.title} · {formatDay(b.departure.startDate)}</Link></Field>}
-              <Field label="Travellers">{b.adults} adults, {b.children} children</Field>
+              <Field label="Travellers">{b.adults} adults, {b.children} children{b.infants ? `, ${b.infants} infant${b.infants === 1 ? "" : "s"}` : ""}</Field>
               {b.quoteId && <Field label="From quote"><Link href={`/admin/quotes/${b.quoteId}`} className="hover:text-brand">View quote</Link></Field>}
               {b.invoiceNumber && <Field label="Invoice">{b.invoiceNumber}</Field>}
               <Field label="Customer notes"><span className="whitespace-pre-wrap">{b.customerNotes ?? "—"}</span></Field>
@@ -248,7 +248,7 @@ function PricingCard({ b, busy, onSave }: { b: AdminBookingDetail; busy: boolean
   return (
     <Card title="Edit booking">
       <form
-        key={`${b.totalAmount}-${b.depositAmount}-${b.tcsAmount}-${b.gstEnabled}-${b.tcsEnabled}-${b.adults}-${b.children}-${b.travelMonth}-${b.departure?.id}`}
+        key={`${b.totalAmount}-${b.depositAmount}-${b.tcsAmount}-${b.gstEnabled}-${b.tcsEnabled}-${b.adults}-${b.children}-${b.infants}-${b.travelMonth}-${b.departure?.id}`}
         onSubmit={(e) => {
           e.preventDefault();
           const f = new FormData(e.currentTarget);
@@ -259,7 +259,7 @@ function PricingCard({ b, busy, onSave }: { b: AdminBookingDetail; busy: boolean
               packageTitle: f.get("packageTitle"), packageCategory: f.get("packageCategory") || null, packageSlug: f.get("packageSlug") || null,
               customerNotes: f.get("customerNotes") || null, mobile: f.get("mobile") || null,
               passportNumber: f.get("passportNumber") || null, roomType: f.get("roomType") || null,
-              adults: Number(f.get("adults")), children: Number(f.get("children")),
+              adults: Number(f.get("adults")), children: Number(f.get("children")), infants: Number(f.get("infants")) || 0,
               travelMonth: f.get("travelMonth") || null, departureId: departureId ? Number(departureId) : null,
             } : {}),
           });
@@ -298,8 +298,16 @@ function PricingCard({ b, busy, onSave }: { b: AdminBookingDetail; busy: boolean
           <input id="bk-adults" name="adults" type="number" min="1" max="50" defaultValue={b.adults} className="field" />
         </div>
         <div>
-          <label htmlFor="bk-children" className="label">Children</label>
-          <input id="bk-children" name="children" type="number" min="0" max="50" defaultValue={b.children} className="field" />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="bk-children" className="label">Children <span className="font-normal text-muted">(2–11)</span></label>
+              <input id="bk-children" name="children" type="number" min="0" max="50" defaultValue={b.children} className="field" />
+            </div>
+            <div>
+              <label htmlFor="bk-infants" className="label">Infants <span className="font-normal text-muted">(under 2)</span></label>
+              <input id="bk-infants" name="infants" type="number" min="0" max="20" defaultValue={b.infants} className="field" />
+            </div>
+          </div>
         </div>
         <div>
           <label htmlFor="bk-month" className="label">Travel month</label>

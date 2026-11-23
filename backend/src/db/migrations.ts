@@ -536,6 +536,42 @@ migrations["0010_quint_rooms"] = {
   },
 };
 
+migrations["0011_flights_infants_names_suppliers"] = {
+  async up(db: Kysely<any>) {
+    const empty = sql`'[]'::jsonb`;
+    // Flight details on packages, copied into quotes (and edited there).
+    await db.schema.alterTable("packages").addColumn("flights", "jsonb", (c) => c.notNull().defaultTo(empty)).execute();
+    // Quotes: what kind of trip (Umrah, Turkey or a custom one), flights and infants.
+    await db.schema
+      .alterTable("quotes")
+      .addColumn("kind", "text", (c) => c.notNull().defaultTo("custom"))
+      .addColumn("flights", "jsonb", (c) => c.notNull().defaultTo(empty))
+      .addColumn("infants", "integer", (c) => c.notNull().defaultTo(0))
+      .execute();
+    await sql`update quotes set kind = p.category from packages p where p.id = quotes.package_id and p.category in ('umrah', 'turkey')`.execute(db);
+    // Infants (under 2) travel on a lap: counted, but they don't take a group seat.
+    await db.schema.alterTable("bookings").addColumn("infants", "integer", (c) => c.notNull().defaultTo(0)).execute();
+    // Travellers: title, first and last name (full_name stays, built from them), and adult/child/infant.
+    await db.schema
+      .alterTable("travellers")
+      .addColumn("title", "text")
+      .addColumn("first_name", "text")
+      .addColumn("last_name", "text")
+      .addColumn("pax_type", "text", (c) => c.check(sql`pax_type in ('adult', 'child', 'infant')`))
+      .execute();
+    // Hotels can be in any city now, not only Makkah and Madinah.
+    await sql`alter table hotels drop constraint if exists hotels_city_check`.execute(db);
+    // Suppliers: tax and bank details for paying them.
+    await db.schema
+      .alterTable("suppliers")
+      .addColumn("gstin", "text")
+      .addColumn("pan", "text")
+      .addColumn("address", "text")
+      .addColumn("bank_details", "text")
+      .execute();
+  },
+};
+
 const provider: MigrationProvider = {
   getMigrations: async () => migrations,
 };

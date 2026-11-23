@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Search } from "lucide-react";
 import { formatINR } from "@dilruba/shared/booking";
-import { supplierTypeLabels, type AdminSupplier, type AdminSupplierDetail } from "@dilruba/shared/ops";
+import { supplierTypeLabels, supplierTypes, type AdminSupplier, type AdminSupplierDetail, type SupplierType } from "@dilruba/shared/ops";
 import { adminFetch, useAction, useAdminData } from "@/lib/admin-api";
 import { SupplierForm } from "@/components/admin/supplier-form";
 import { Badge, Card, Empty, ErrorBox, Loading, PageHeader } from "@/components/admin/ui";
@@ -15,9 +15,16 @@ export default function SuppliersPage() {
   const { data, error, reload } = useAdminData<AdminSupplier[]>("/suppliers");
   const [adding, setAdding] = useState(false);
   const [q, setQ] = useState("");
+  const [type, setType] = useState<SupplierType | "">("");
+  const [owedOnly, setOwedOnly] = useState(false);
   const action = useAction();
 
-  const shown = (data ?? []).filter((s) => !q.trim() || `${s.name} ${s.contactPerson ?? ""} ${s.phone ?? ""}`.toLowerCase().includes(q.trim().toLowerCase()));
+  const shown = (data ?? []).filter(
+    (s) =>
+      (!q.trim() || `${s.name} ${s.contactPerson ?? ""} ${s.phone ?? ""} ${s.gstin ?? ""}`.toLowerCase().includes(q.trim().toLowerCase())) &&
+      (!type || s.type === type) &&
+      (!owedOnly || s.owed > 0),
+  );
   const owed = (data ?? []).reduce((sum, s) => sum + s.owed, 0);
   const paid = (data ?? []).reduce((sum, s) => sum + s.totalPaid, 0);
 
@@ -57,10 +64,20 @@ export default function SuppliersPage() {
         </div>
       )}
 
-      <div className="relative mb-4 sm:w-80">
-        <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
-        <label htmlFor="sup-search" className="sr-only">Search suppliers</label>
-        <input id="sup-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, contact, phone" className="field !pl-10" />
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="relative sm:w-80">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
+          <label htmlFor="sup-search" className="sr-only">Search suppliers</label>
+          <input id="sup-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, contact, phone, GSTIN" className="field !pl-10" />
+        </div>
+        <label htmlFor="sup-type" className="sr-only">Service</label>
+        <select id="sup-type" value={type} onChange={(e) => setType(e.target.value as SupplierType | "")} className="field appearance-none sm:w-56">
+          <option value="">All services</option>
+          {supplierTypes.map((t) => <option key={t} value={t}>{supplierTypeLabels[t]}</option>)}
+        </select>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={owedOnly} onChange={(e) => setOwedOnly(e.target.checked)} className="size-4 accent-[var(--color-brand)]" /> Only those we owe
+        </label>
       </div>
 
       {error ? (

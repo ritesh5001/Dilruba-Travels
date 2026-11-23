@@ -133,7 +133,7 @@ export default function InvoicePage() {
               <span className="font-semibold">Package</span>
               <span>: {inv.booking.packageTitle}{inv.booking.roomType ? ` – ${roomTypeLabels[inv.booking.roomType]}` : ""}</span>
               <span className="font-semibold">Travel</span>
-              <span>: {inv.booking.departure ?? inv.booking.travelMonth} · {inv.booking.adults} adult{inv.booking.adults === 1 ? "" : "s"}{inv.booking.children ? `, ${inv.booking.children} child${inv.booking.children === 1 ? "" : "ren"}` : ""}</span>
+              <span>: {inv.booking.departure ?? inv.booking.travelMonth} · {inv.booking.adults} adult{inv.booking.adults === 1 ? "" : "s"}{inv.booking.children ? `, ${inv.booking.children} child${inv.booking.children === 1 ? "" : "ren"}` : ""}{inv.booking.infants ? `, ${inv.booking.infants} infant${inv.booking.infants === 1 ? "" : "s"}` : ""}</span>
             </div>
 
             {/* Passengers */}

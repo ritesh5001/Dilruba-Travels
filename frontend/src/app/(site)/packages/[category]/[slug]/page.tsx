@@ -212,6 +212,24 @@ export default async function PackagePage(props: PageProps<"/packages/[category]
             </Block>
           )}
 
+          {p.flights && p.flights.length > 0 && (
+            <Block title="Flight details">
+              <ul className="grid gap-3">
+                {p.flights.map((f, i) => (
+                  <li key={i} className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-3xl border border-line p-5 text-sm">
+                    <span className="flex items-center gap-2 font-semibold">
+                      <PlaneTakeoff className="size-5 text-brand" aria-hidden /> {f.label || `Flight ${i + 1}`}
+                    </span>
+                    {(f.airline || f.flightNo) && <span>{[f.airline, f.flightNo].filter(Boolean).join(" ")}</span>}
+                    {(f.from || f.to) && <span className="font-medium">{f.from || "—"} → {f.to || "—"}</span>}
+                    {(f.departs || f.arrives) && <span className="text-muted">{[f.departs, f.arrives].filter(Boolean).join(" → ")}</span>}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-3 text-xs text-muted">Flight times can change; final details are confirmed with your tickets.</p>
+            </Block>
+          )}
+
           <Block title="Day-wise itinerary">
             <ol className="relative space-y-6 border-l-2 border-dashed border-line pl-7">
               {p.itinerary.map((d) => (

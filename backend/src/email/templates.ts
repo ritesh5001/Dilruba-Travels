@@ -82,7 +82,7 @@ function bookingRows(b: Booking): Rows {
     ["Booking reference", b.reference],
     ["Package", b.package_title],
     ["Travel month", formatTravelMonth(b.travel_month)],
-    ["Travellers", `${b.adults} adult${b.adults === 1 ? "" : "s"}${b.children ? `, ${b.children} child${b.children === 1 ? "" : "ren"}` : ""}`],
+    ["Travellers", `${b.adults} adult${b.adults === 1 ? "" : "s"}${b.children ? `, ${b.children} child${b.children === 1 ? "" : "ren"}` : ""}${b.infants ? `, ${b.infants} infant${b.infants === 1 ? "" : "s"}` : ""}`],
   ];
   if (b.total_amount !== null) rows.push(["Total price", formatINR(b.total_amount)]);
   if (b.tcs_amount > 0) rows.push(["TCS (adjustable against your income tax)", formatINR(b.tcs_amount)]);

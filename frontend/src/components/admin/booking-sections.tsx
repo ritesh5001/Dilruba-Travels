@@ -12,6 +12,9 @@ import {
   formatDay,
   genderLabels,
   genders,
+  nameTitles,
+  paxTypeLabels,
+  paxTypes,
   passportProblem,
   roomTypeLabels,
   roomTypes,
@@ -43,11 +46,11 @@ function tripEnd(b: AdminBookingDetail) {
 export function TravellersCard({ b, busy, mutate }: { b: AdminBookingDetail; busy: boolean; mutate: Mutate }) {
   const can = useCan();
   const [editing, setEditing] = useState<number | "new" | null>(null);
-  const missing = b.adults + b.children - b.travellers.length;
+  const missing = b.adults + b.children + b.infants - b.travellers.length;
 
   return (
     <Card
-      title={`Travellers (${b.travellers.length} of ${b.adults + b.children})`}
+      title={`Travellers (${b.travellers.length} of ${b.adults + b.children + b.infants})`}
       actions={
         editing === null && can("travellers.write") && (
           <button type="button" onClick={() => setEditing("new")} className="inline-flex items-center gap-1.5 text-sm font-medium text-brand">
@@ -134,6 +137,7 @@ function TravellerRow({ t, bookingId, tripEnd, busy, mutate, onEdit }: { t: Admi
         <div className="min-w-0">
           <p className="font-medium">
             {t.fullName}
+            {t.paxType && t.paxType !== "adult" && <span className="ml-2 rounded-full bg-sand px-2 py-0.5 text-xs font-medium">{t.paxType === "child" ? "Child" : "Infant"}</span>}
             {t.gender && <span className="ml-2 text-sm font-normal text-muted">{genderLabels[t.gender]}</span>}
             {t.dateOfBirth && <span className="ml-2 text-sm font-normal text-muted">born {formatDay(t.dateOfBirth)}</span>}
           </p>
@@ -213,6 +217,15 @@ function TravellerRow({ t, bookingId, tripEnd, busy, mutate, onEdit }: { t: Admi
   );
 }
 
+/** Title, first and last name for the form; older travellers only have the full name. */
+function splitName(t: Partial<AdminTraveller>) {
+  if (t.firstName) return { title: t.title ?? "", first: t.firstName, last: t.lastName ?? "" };
+  const words = (t.fullName ?? "").trim().split(/\s+/).filter(Boolean);
+  const title = (nameTitles as readonly string[]).includes(words[0]?.replace(/\.$/, "") ?? "") ? words.shift()!.replace(/\.$/, "") : "";
+  const last = words.length > 1 ? words.pop()! : "";
+  return { title, first: words.join(" "), last };
+}
+
 function TravellerForm({
   initial,
   busy,
@@ -227,6 +240,7 @@ function TravellerForm({
   onDelete?: () => Promise<void>;
 }) {
   const id = (k: string) => `tr-${initial.id ?? "new"}-${k}`;
+  const name = splitName(initial);
   return (
     <form
       onSubmit={(e) => {
@@ -234,7 +248,10 @@ function TravellerForm({
         const f = new FormData(e.currentTarget);
         const s = (k: string) => (f.get(k) as string | null) ?? "";
         void onSave({
-          fullName: s("fullName"),
+          title: s("title") as TravellerInput["title"],
+          firstName: s("firstName"),
+          lastName: s("lastName"),
+          paxType: s("paxType") as TravellerInput["paxType"],
           gender: s("gender") as TravellerInput["gender"],
           dateOfBirth: s("dateOfBirth"),
           phone: s("phone"),
@@ -253,10 +270,33 @@ function TravellerForm({
       }}
       className="mb-4 grid gap-3 rounded-xl border border-line bg-cream p-4 sm:grid-cols-2 lg:grid-cols-3"
     >
-      <div className="sm:col-span-2">
-        <label htmlFor={id("name")} className="label">Full name (exactly as on passport)</label>
-        <input id={id("name")} name="fullName" defaultValue={initial.fullName ?? ""} required className="field" />
-      </div>
+      <fieldset className="sm:col-span-2 lg:col-span-3">
+        <legend className="label">Name (exactly as on passport)</legend>
+        <div className="grid gap-3 sm:grid-cols-[110px_1fr_1fr_170px]">
+          <div>
+            <label htmlFor={id("title")} className="text-xs text-muted">Title</label>
+            <select id={id("title")} name="title" defaultValue={name.title} className="field appearance-none">
+              <option value="">—</option>
+              {nameTitles.map((t) => <option key={t}>{t}</option>)}
+            </select>
+          </div>
+          <div>
+            <label htmlFor={id("first")} className="text-xs text-muted">First name</label>
+            <input id={id("first")} name="firstName" defaultValue={name.first} required className="field" />
+          </div>
+          <div>
+            <label htmlFor={id("last")} className="text-xs text-muted">Last name</label>
+            <input id={id("last")} name="lastName" defaultValue={name.last} className="field" />
+          </div>
+          <div>
+            <label htmlFor={id("pax")} className="text-xs text-muted">Traveller type</label>
+            <select id={id("pax")} name="paxType" defaultValue={initial.paxType ?? ""} className="field appearance-none">
+              <option value="">From date of birth</option>
+              {paxTypes.map((p) => <option key={p} value={p}>{paxTypeLabels[p]}</option>)}
+            </select>
+          </div>
+        </div>
+      </fieldset>
       <div>
         <label htmlFor={id("gender")} className="label">Gender</label>
         <select id={id("gender")} name="gender" defaultValue={initial.gender ?? ""} className="field appearance-none">

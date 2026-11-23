@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { CheckCircle2, Loader2, ShieldCheck } from "lucide-react";
 import { bookingRequestSchema, formatINR } from "@dilruba/shared/booking";
 import type { TravelPackage } from "@dilruba/shared/catalog";
-import { roomTypes, roomTypeLabels, type RoomType } from "@dilruba/shared/ops";
+import { nameTitles, roomTypes, roomTypeLabels, type RoomType } from "@dilruba/shared/ops";
 import { enquirySchema } from "@dilruba/shared/enquiry";
 import { formatDay, type PublicDeparture } from "@dilruba/shared/ops";
 import { serviceFor } from "@/lib/packages";
@@ -54,6 +54,12 @@ export function BookingForm({ pkg }: { pkg: Pkg }) {
     const data = Object.fromEntries(new FormData(e.currentTarget).entries()) as Record<string, string>;
     const adults = Number(data.adults);
     const children = Number(data.children);
+    const infants = Number(data.infants);
+    // "Mr Kamran Shaikh" for the customer record; the parts go along for the traveller list.
+    data.firstName = data.firstName?.trim() ?? "";
+    data.lastName = data.lastName?.trim() ?? "";
+    data.name = [data.title, data.firstName, data.lastName].filter(Boolean).join(" ");
+    if (!data.firstName) return setError("Please enter the lead traveller's first name");
 
     const personal = bookingRequestSchema.pick({ name: true, email: true, phone: true, mobile: true, passportNumber: true, roomType: true }).safeParse(data);
     if (!personal.success) return setError(personal.error.issues[0]?.message ?? "Please check your details");
@@ -86,7 +92,7 @@ export function BookingForm({ pkg }: { pkg: Pkg }) {
         packageName: pkg.title,
         travellers: Math.min(99, adults + children),
         message: [
-          `Asked for the next available dates (${adults} adult${adults === 1 ? "" : "s"}${children ? `, ${children} child${children === 1 ? "" : "ren"}` : ""}). No dates were open on the website.`,
+          `Asked for the next available dates (${adults} adult${adults === 1 ? "" : "s"}${children ? `, ${children} child${children === 1 ? "" : "ren"}` : ""}${infants ? `, ${infants} infant${infants === 1 ? "" : "s"}` : ""}). No dates were open on the website.`,
           `Room sharing: ${roomTypeLabels[roomType]}`,
           `Passport: ${data.passportNumber}; mobile: ${data.mobile}`,
           data.notes && `Notes: ${data.notes}`,
@@ -140,10 +146,25 @@ export function BookingForm({ pkg }: { pkg: Pkg }) {
         </label>
       </div>
 
-      <div className="sm:col-span-2">
-        <label htmlFor="bk-name" className="label">Lead traveller&apos;s full name</label>
-        <input id="bk-name" name="name" autoComplete="name" required placeholder="As on passport" className="field" />
-      </div>
+      <fieldset className="sm:col-span-2">
+        <legend className="label">Lead traveller&apos;s name <span className="font-normal text-muted">(as on passport)</span></legend>
+        <div className="grid gap-3 sm:grid-cols-[120px_1fr_1fr]">
+          <div>
+            <label htmlFor="bk-title" className="sr-only">Title</label>
+            <select id="bk-title" name="title" defaultValue="Mr" className="field appearance-none">
+              {nameTitles.map((t) => <option key={t}>{t}</option>)}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="bk-first" className="sr-only">First name</label>
+            <input id="bk-first" name="firstName" autoComplete="given-name" required placeholder="First name" className="field" />
+          </div>
+          <div>
+            <label htmlFor="bk-last" className="sr-only">Last name</label>
+            <input id="bk-last" name="lastName" autoComplete="family-name" placeholder="Last name" className="field" />
+          </div>
+        </div>
+      </fieldset>
       <div>
         <label htmlFor="bk-email" className="label">Email ID</label>
         <input id="bk-email" name="email" type="email" autoComplete="email" required placeholder="you@example.com" className="field" />
@@ -189,9 +210,17 @@ export function BookingForm({ pkg }: { pkg: Pkg }) {
         </select>
       </div>
       <div>
-        <label htmlFor="bk-children" className="label">Children <span className="font-normal text-muted">(under 12)</span></label>
+        <label htmlFor="bk-children" className="label">Children <span className="font-normal text-muted">(2–11 years)</span></label>
         <select id="bk-children" name="children" value={children} onChange={(e) => setChildren(Number(e.target.value))} className="field appearance-none">
           {counts(0, 20).map((n) => (
+            <option key={n} value={n}>{n}</option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label htmlFor="bk-infants" className="label">Infants <span className="font-normal text-muted">(under 2)</span></label>
+        <select id="bk-infants" name="infants" defaultValue="0" className="field appearance-none">
+          {counts(0, 10).map((n) => (
             <option key={n} value={n}>{n}</option>
           ))}
         </select>
@@ -202,7 +231,7 @@ export function BookingForm({ pkg }: { pkg: Pkg }) {
           {roomTypes.map((room) => <option key={room} value={room}>{roomTypeLabels[room]} — {pkg.roomPrices?.[room] != null ? `${formatINR(pkg.roomPrices[room]! * 100)} / person` : "Price on request"}</option>)}
         </select>
         <p className="mt-3 text-lg font-semibold" aria-live="polite">{adults + children} passengers · {unitPrice == null ? "Price on request" : `${formatINR(unitPrice * (adults + children) * 100)} total`}</p>
-        <p className="text-xs text-muted">{unitPrice != null ? "Package estimate for all passengers. Applicable taxes and final availability will be confirmed by our team." : "Our team will confirm the price for this room type."}</p>
+        <p className="text-xs text-muted">{unitPrice != null ? "Package estimate for adults and children. Infant fares, taxes and final availability are confirmed by our team." : "Our team will confirm the price for this room type."}</p>
       </div>
       <div className="sm:col-span-2">
         <label htmlFor="bk-notes" className="label">

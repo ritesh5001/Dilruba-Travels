@@ -2,11 +2,11 @@
 
 import { useState } from "react";
 import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
-import { hotelCities, hotelCityLabels, type AdminHotel, type HotelCity } from "@dilruba/shared/ops";
+import { cityLabel, mainHotelCities, type AdminHotel } from "@dilruba/shared/ops";
 import { adminFetch, useAction, useAdminData } from "@/lib/admin-api";
 import { Card, Empty, ErrorBox, Loading, PageHeader } from "@/components/admin/ui";
 
-/** Makkah and Madinah hotels the team picks from when writing a quote. */
+/** Hotels the team picks from when writing a quote, grouped by city (Makkah and Madinah first). */
 export default function HotelsPage() {
   const { data, setData, error, reload } = useAdminData<AdminHotel[]>("/hotels");
   const action = useAction();
@@ -15,7 +15,7 @@ export default function HotelsPage() {
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   if (!data) return <Loading />;
 
-  async function save(body: { city: HotelCity; name: string; detail: string }, id?: number) {
+  async function save(body: { city: string; name: string; detail: string }, id?: number) {
     const saved = await action.run(() => adminFetch<AdminHotel>(id ? `/hotels/${id}` : "/hotels", { method: id ? "PUT" : "POST", body }));
     if (saved && data) setData(id ? data.map((h) => (h.id === id ? saved : h)) : [...data, saved]);
     if (saved) setEditing(null);
@@ -32,15 +32,15 @@ export default function HotelsPage() {
 
   return (
     <>
-      <PageHeader title="Hotels" subtitle="The Makkah and Madinah hotels you offer. Pick them from a dropdown when writing a quote; they show on the quote and its PDF." />
+      <PageHeader title="Hotels" subtitle="The hotels you offer, in any city. They're suggested when writing a quote and show on the quote and its PDF." />
       {action.error && <div className="mb-4"><ErrorBox message={action.error} /></div>}
       <div className="grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
-        {hotelCities.map((city) => {
-          const list = data.filter((h) => h.city === city);
+        {[...new Set([...mainHotelCities, ...data.map((h) => cityLabel(h.city))])].map((city) => {
+          const list = data.filter((h) => cityLabel(h.city).toLowerCase() === city.toLowerCase());
           return (
-            <Card key={city} title={`${hotelCityLabels[city]} hotels`}>
+            <Card key={city} title={`${city} hotels`}>
               {list.length === 0 ? (
-                <Empty>No {hotelCityLabels[city]} hotels yet.</Empty>
+                <Empty>No {city} hotels yet.</Empty>
               ) : (
                 <ul className="divide-y divide-line">
                   {list.map((h) =>
@@ -73,6 +73,9 @@ export default function HotelsPage() {
             </Card>
           );
         })}
+        <Card title="Add a hotel in another city">
+          <HotelForm key={data.length} busy={action.busy} onSave={(body) => save(body)} />
+        </Card>
       </div>
     </>
   );
@@ -85,30 +88,37 @@ function HotelForm({
   onSave,
   onCancel,
 }: {
-  city: HotelCity;
+  /** Fixed for a city's card; without it the form asks for the city. */
+  city?: string;
   initial?: AdminHotel;
   busy: boolean;
-  onSave: (body: { city: HotelCity; name: string; detail: string }) => Promise<boolean>;
+  onSave: (body: { city: string; name: string; detail: string }) => Promise<boolean>;
   onCancel?: () => void;
 }) {
-  const id = (k: string) => `h-${initial?.id ?? `new-${city}`}-${k}`;
+  const id = (k: string) => `h-${initial?.id ?? `new-${city ?? "other"}`}-${k}`;
   return (
     <form
       onSubmit={async (e) => {
         e.preventDefault();
         const form = e.currentTarget;
         const f = new FormData(form);
-        if (await onSave({ city, name: String(f.get("name")), detail: String(f.get("detail")) })) form.reset();
+        if (await onSave({ city: city ?? String(f.get("city")), name: String(f.get("name")), detail: String(f.get("detail")) })) form.reset();
       }}
       className="grid gap-3"
     >
+      {!city && (
+        <div>
+          <label htmlFor={id("city")} className="label">City</label>
+          <input id={id("city")} name="city" required minLength={2} maxLength={60} placeholder="e.g. Istanbul, Baghdad, Amman" className="field" />
+        </div>
+      )}
       <div>
-        <label htmlFor={id("name")} className="label">{initial ? "Hotel name" : `Add a ${hotelCityLabels[city]} hotel`}</label>
-        <input id={id("name")} name="name" defaultValue={initial?.name} required minLength={2} maxLength={120} placeholder={city === "makkah" ? "e.g. Sarayat Al Talayie" : "e.g. Safa Al Barakha"} className="field" />
+        <label htmlFor={id("name")} className="label">{initial || !city ? "Hotel name" : `Add a hotel in ${city}`}</label>
+        <input id={id("name")} name="name" defaultValue={initial?.name} required minLength={2} maxLength={120} placeholder={city === "Makkah" ? "e.g. Sarayat Al Talayie" : city === "Madinah" ? "e.g. Safa Al Barakha" : "e.g. Hilton Istanbul Bomonti"} className="field" />
       </div>
       <div>
         <label htmlFor={id("detail")} className="label">Distance / details <span className="font-normal text-muted">(optional)</span></label>
-        <input id={id("detail")} name="detail" defaultValue={initial?.detail ?? ""} maxLength={200} placeholder={city === "makkah" ? "1.5 km from the Haram · 24 hrs free shuttle" : "650 m · easy walking distance"} className="field" />
+        <input id={id("detail")} name="detail" defaultValue={initial?.detail ?? ""} maxLength={200} placeholder={city === "Makkah" ? "1.5 km from the Haram · 24 hrs free shuttle" : "650 m · easy walking distance"} className="field" />
       </div>
       <div className="flex gap-2">
         <button type="submit" disabled={busy} className="btn btn-primary !py-2 disabled:opacity-50">

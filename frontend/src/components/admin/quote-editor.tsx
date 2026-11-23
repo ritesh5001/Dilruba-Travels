@@ -7,7 +7,9 @@ import { Loader2, Plus, Trash2 } from "lucide-react";
 import { formatINR } from "@dilruba/shared/booking";
 import type { AdminPackage } from "@dilruba/shared/catalog";
 import type { AdminCustomer, AdminLeadDetail, Paged } from "@dilruba/shared/crm";
-import { formatDay, hotelCities, hotelCityLabels, roomTypeLabels, roomTypes, todayIST, type AdminDeparture, type AdminHotel, type AdminQuote, type HotelCity, type ItineraryDay, type QuoteHotel, type QuoteInput, type RoomType } from "@dilruba/shared/ops";
+import { cityLabel, formatDay, mainHotelCities, quoteKindLabels, quoteKinds, roomTypeLabels, roomTypes, todayIST, type AdminDeparture, type AdminHotel, type AdminQuote, type ItineraryDay, type QuoteHotel, type QuoteInput, type QuoteKind, type RoomType } from "@dilruba/shared/ops";
+import type { FlightLeg } from "@dilruba/shared/catalog";
+import { FlightsEditor, filledFlights } from "./flights-editor";
 import { adminFetch, useAction, useAdminData } from "@/lib/admin-api";
 import { Card, ErrorBox } from "./ui";
 
@@ -29,12 +31,16 @@ export function QuoteEditor({ quote, lead, onSaved }: { quote?: AdminQuote; lead
   const [customer, setCustomer] = useState<{ id: number; name: string } | null>(
     quote ? { id: quote.customer.id, name: quote.customer.name } : lead ? { id: lead.customer.id, name: lead.customer.name } : null,
   );
+  // Umrah and Turkey quotes start from one of those packages; Custom is built line by line.
+  const [kind, setKind] = useState<QuoteKind>(quote?.kind ?? (/umrah/i.test(lead?.service ?? "") ? "umrah" : /turkey/i.test(lead?.service ?? "") ? "turkey" : "custom"));
   const [packageId, setPackageId] = useState<number | "">(quote?.packageId ?? "");
   const [departureId, setDepartureId] = useState<number | "">(quote?.departureId ?? "");
   const [title, setTitle] = useState(quote?.title ?? lead?.packageName ?? "");
   const [travelMonth, setTravelMonth] = useState(quote?.travelMonth ?? (lead?.travelMonth && /^\d{4}-\d{2}$/.test(lead.travelMonth) ? lead.travelMonth : ""));
   const [adults, setAdults] = useState(String(quote?.adults ?? lead?.travellers ?? 2));
   const [children, setChildren] = useState(String(quote?.children ?? 0));
+  const [infants, setInfants] = useState(String(quote?.infants ?? 0));
+  const [flights, setFlights] = useState<FlightLeg[]>(quote?.flights ?? []);
   const [lines, setLines] = useState<Line[]>(
     quote?.items.map((i) => ({ label: i.label, quantity: String(i.quantity), unitPrice: rupees(i.unitPrice) })) ?? [{ label: "Package per person", quantity: String(lead?.travellers ?? 2), unitPrice: "" }],
   );
@@ -47,10 +53,12 @@ export function QuoteEditor({ quote, lead, onSaved }: { quote?: AdminQuote; lead
   const [tcsEnabled, setTcsEnabled] = useState(quote?.tcsEnabled ?? false);
   const [itinerary, setItinerary] = useState<ItineraryDay[]>(quote?.itinerary ?? []);
   const [itineraryFrom, setItineraryFrom] = useState<number | "">(quote?.packageId ?? "");
-  const [hotels, setHotels] = useState<Partial<Record<HotelCity, QuoteHotel>>>(() => Object.fromEntries((quote?.hotels ?? []).map((h) => [h.city, h])));
+  const [hotels, setHotels] = useState<QuoteHotel[]>(() => (quote?.hotels ?? []).map((h) => ({ ...h, city: cityLabel(h.city) })));
   const { data: hotelList } = useAdminData<AdminHotel[]>("/hotels");
 
   const pkg = packages?.find((x) => x.id === packageId);
+  // Custom quotes may still start from any package (Hajj, Iraq…), it's just optional.
+  const packageChoices = packages?.filter((p) => kind === "custom" || p.category === kind) ?? [];
   const pricedRooms = roomTypes.filter((room) => pkg?.roomPrices?.[room] != null);
   const [roomType, setRoomType] = useState<RoomType | "">("");
 
@@ -77,10 +85,17 @@ export function QuoteEditor({ quote, lead, onSaved }: { quote?: AdminQuote; lead
     setInclusions(p.inclusions.join("\n"));
     setItineraryFrom(p.id);
     if (itinerary.length === 0) setItinerary(p.itinerary.map((d) => ({ ...d })));
+    if (filledFlights(flights).length === 0 && p.flights?.length) setFlights(p.flights.map((f) => ({ ...f })));
     const room = roomTypes.find((r) => p.roomPrices?.[r] != null) ?? "";
     setRoomType(room);
     // Only fill the price line if staff haven't started pricing yet.
     if (lines.length === 1 && !lines[0]!.unitPrice) setLines([packageLine(p, room)]);
+  }
+
+  function chooseKind(next: QuoteKind) {
+    setKind(next);
+    // A package from the other kind no longer fits.
+    if (pkg && next !== "custom" && pkg.category !== next) choosePackage("");
   }
 
   function chooseRoom(room: RoomType | "") {
@@ -100,14 +115,17 @@ export function QuoteEditor({ quote, lead, onSaved }: { quote?: AdminQuote; lead
       departureId: departureId || null,
       title,
       travelMonth,
+      kind,
       adults: Number(adults),
       children: Number(children),
+      infants: Number(infants) || 0,
       items: lines.map((l) => ({ label: l.label, quantity: Number(l.quantity), unitPrice: Number(l.unitPrice) || 0 })),
       discount: Number(discount) || 0,
       deposit: deposit === "" ? null : Number(deposit),
       inclusions: inclusions.split("\n").map((s) => s.trim()).filter(Boolean),
       itinerary: itinerary.filter((d) => d.day.trim() || d.title.trim() || d.description.trim()),
-      hotels: hotelCities.flatMap((c) => (hotels[c] ? [hotels[c]!] : [])),
+      hotels: hotels.filter((h) => h.name.trim()).map((h) => ({ city: h.city.trim() || "Hotel", name: h.name.trim(), detail: h.detail?.trim() || null })),
+      flights: filledFlights(flights),
       gstEnabled,
       tcsEnabled,
       message: message.trim(),
@@ -137,11 +155,19 @@ export function QuoteEditor({ quote, lead, onSaved }: { quote?: AdminQuote; lead
               <CustomerPicker onPick={setCustomer} />
             )}
           </div>
+          <div className="sm:col-span-2">
+            <label htmlFor="q-kind" className="label">Quote for</label>
+            <select id="q-kind" value={kind} onChange={(e) => chooseKind(e.target.value as QuoteKind)} className="field appearance-none">
+              {quoteKinds.map((k) => <option key={k} value={k}>{quoteKindLabels[k]}</option>)}
+            </select>
+            {kind === "custom" && <p className="mt-1 text-xs text-muted">Write your own title, prices, hotels, flights and itinerary below. Starting from a package is optional.</p>}
+          </div>
           <div>
-            <label htmlFor="q-package" className="label">Package <span className="font-normal text-muted">(optional)</span></label>
+            <label htmlFor="q-package" className="label">{kind === "custom" ? "Start from a package" : `${quoteKindLabels[kind]} package`} <span className="font-normal text-muted">(optional)</span></label>
             <select id="q-package" value={packageId} onChange={(e) => choosePackage(e.target.value ? Number(e.target.value) : "")} className="field appearance-none">
-              <option value="">Custom trip</option>
-              {packages?.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+              <option value="">{kind === "custom" ? "No package: fully custom" : "Choose a package…"}</option>
+              {pkg && !packageChoices.includes(pkg) && <option value={pkg.id}>{pkg.title}</option>}
+              {packageChoices.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
             </select>
           </div>
           <div>
@@ -177,7 +203,7 @@ export function QuoteEditor({ quote, lead, onSaved }: { quote?: AdminQuote; lead
             <label htmlFor="q-month" className="label">Travel month</label>
             <input id="q-month" type="month" value={travelMonth} onChange={(e) => setTravelMonth(e.target.value)} className="field" />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             <div>
               <label htmlFor="q-adults" className="label">Adults</label>
               <input id="q-adults" type="number" min="1" max="200" value={adults} onChange={(e) => setAdults(e.target.value)} className="field" />
@@ -185,6 +211,10 @@ export function QuoteEditor({ quote, lead, onSaved }: { quote?: AdminQuote; lead
             <div>
               <label htmlFor="q-children" className="label">Children</label>
               <input id="q-children" type="number" min="0" max="200" value={children} onChange={(e) => setChildren(e.target.value)} className="field" />
+            </div>
+            <div>
+              <label htmlFor="q-infants" className="label">Infants</label>
+              <input id="q-infants" type="number" min="0" max="200" value={infants} onChange={(e) => setInfants(e.target.value)} className="field" />
             </div>
           </div>
         </div>
@@ -241,37 +271,15 @@ export function QuoteEditor({ quote, lead, onSaved }: { quote?: AdminQuote; lead
       </Card>
 
       <Card title="Hotels">
-        <div className="grid gap-4 sm:grid-cols-2">
-          {hotelCities.map((city) => {
-            const options = hotelList?.filter((h) => h.city === city) ?? [];
-            const chosen = hotels[city];
-            const match = chosen && options.find((h) => h.name === chosen.name);
-            return (
-              <div key={city}>
-                <label htmlFor={`q-hotel-${city}`} className="label">{hotelCityLabels[city]} hotel</label>
-                <select
-                  id={`q-hotel-${city}`}
-                  value={match ? String(match.id) : chosen ? "kept" : ""}
-                  onChange={(e) => {
-                    const h = options.find((o) => String(o.id) === e.target.value);
-                    if (e.target.value === "kept") return;
-                    setHotels((hs) => ({ ...hs, [city]: h ? { city, name: h.name, detail: h.detail } : undefined }));
-                  }}
-                  className="field appearance-none"
-                >
-                  <option value="">No hotel shown</option>
-                  {chosen && !match && <option value="kept">{chosen.name} (as on this quote)</option>}
-                  {options.map((h) => (
-                    <option key={h.id} value={h.id}>{h.name}{h.detail ? ` · ${h.detail}` : ""}</option>
-                  ))}
-                </select>
-              </div>
-            );
-          })}
-        </div>
+        <HotelRows hotels={hotels} onChange={setHotels} saved={hotelList ?? []} />
         <p className="mt-2 text-xs text-muted">
-          Shown on the quote and its PDF. Add or remove hotels on the <Link href="/admin/hotels" className="text-brand hover:underline">Hotels</Link> page.
+          Any city and any hotel. Typing a name offers the hotels saved on the <Link href="/admin/hotels" className="text-brand hover:underline">Hotels</Link> page.
         </p>
+      </Card>
+
+      <Card title="Flights">
+        <FlightsEditor idPrefix="q-flight" flights={flights} onChange={setFlights} />
+        <p className="mt-2 text-xs text-muted">Filled in from the package when it has flight details; change them for this quote as needed.</p>
       </Card>
 
       <Card title="What the customer sees">
@@ -292,6 +300,62 @@ export function QuoteEditor({ quote, lead, onSaved }: { quote?: AdminQuote; lead
         {action.busy && <Loader2 className="size-4 animate-spin" aria-hidden />} {quote ? "Save changes" : "Save draft"}
       </button>
     </form>
+  );
+}
+
+/** Hotels on the quote: any city and any hotel, with saved hotels offered as you type. */
+function HotelRows({ hotels, onChange, saved }: { hotels: QuoteHotel[]; onChange: (hotels: QuoteHotel[]) => void; saved: AdminHotel[] }) {
+  const set = (i: number, patch: Partial<QuoteHotel>) => onChange(hotels.map((h, j) => (j === i ? { ...h, ...patch } : h)));
+  const cities = [...new Set([...mainHotelCities, ...saved.map((h) => cityLabel(h.city))])];
+  return (
+    <div>
+      <datalist id="q-hotel-cities">{cities.map((c) => <option key={c} value={c} />)}</datalist>
+      {hotels.length === 0 ? (
+        <p className="text-sm text-muted">No hotels on this quote yet.</p>
+      ) : (
+        <ol className="space-y-3">
+          {hotels.map((h, i) => {
+            const options = saved.filter((o) => cityLabel(o.city).toLowerCase() === h.city.trim().toLowerCase());
+            return (
+              <li key={i} className="grid gap-2 rounded-xl border border-line p-3 sm:grid-cols-[160px_1fr_1fr_auto]">
+                <div>
+                  <label htmlFor={`q-hotel-${i}-city`} className="text-xs text-muted">City</label>
+                  <input id={`q-hotel-${i}-city`} list="q-hotel-cities" value={h.city} onChange={(e) => set(i, { city: e.target.value })} placeholder="Makkah" maxLength={60} className="field !px-3 !py-2 text-sm" />
+                </div>
+                <div>
+                  <label htmlFor={`q-hotel-${i}-name`} className="text-xs text-muted">Hotel</label>
+                  <input
+                    id={`q-hotel-${i}-name`}
+                    list={`q-hotel-${i}-names`}
+                    value={h.name}
+                    onChange={(e) => {
+                      const match = options.find((o) => o.name === e.target.value);
+                      set(i, { name: e.target.value, ...(match && !h.detail ? { detail: match.detail } : {}) });
+                    }}
+                    placeholder="Hotel name"
+                    maxLength={120}
+                    className="field !px-3 !py-2 text-sm"
+                  />
+                  <datalist id={`q-hotel-${i}-names`}>{options.map((o) => <option key={o.id} value={o.name}>{o.detail ?? ""}</option>)}</datalist>
+                </div>
+                <div>
+                  <label htmlFor={`q-hotel-${i}-detail`} className="text-xs text-muted">Distance / details</label>
+                  <input id={`q-hotel-${i}-detail`} value={h.detail ?? ""} onChange={(e) => set(i, { detail: e.target.value })} placeholder="650 m from the Haram" maxLength={200} className="field !px-3 !py-2 text-sm" />
+                </div>
+                <button type="button" onClick={() => onChange(hotels.filter((_, j) => j !== i))} aria-label={`Remove ${h.name || "hotel"}`} className="self-end justify-self-end rounded-md p-2 text-muted hover:text-brand">
+                  <Trash2 className="size-4" aria-hidden />
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
+        <button type="button" onClick={() => onChange([...hotels, { city: hotels.length === 0 ? "Makkah" : hotels.length === 1 ? "Madinah" : "", name: "", detail: null }])} className="inline-flex items-center gap-1.5 text-sm font-medium text-brand">
+          <Plus className="size-4" aria-hidden /> Add a hotel
+        </button>
+      </div>
+    </div>
   );
 }
 

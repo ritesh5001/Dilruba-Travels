@@ -1,5 +1,5 @@
-import { supplierInputSchema, supplierPaymentSchema, todayIST, type AdminSupplier, type AdminSupplierDetail, type SupplierPayment } from "@dilruba/shared/ops";
-import { formatINR } from "@dilruba/shared/booking";
+import { costCategoryLabels, supplierInputSchema, supplierPaymentSchema, todayIST, type AdminSupplier, type AdminSupplierDetail, type SupplierPayment } from "@dilruba/shared/ops";
+import { formatINR, paymentMethodLabels, type PaymentMethod } from "@dilruba/shared/booking";
 import { Router } from "express";
 import { z } from "zod";
 import { db } from "../../db/index.ts";
@@ -8,6 +8,7 @@ import { currentUser, requirePermission } from "../../lib/auth.ts";
 import { parseBody, parseId } from "../../lib/util.ts";
 import { supplierLedger, type SupplierTotals } from "../../services/suppliers.ts";
 import { toAdminCost } from "./mappers.ts";
+import { csv } from "./reports.ts";
 
 // Suppliers (owner and accounts): who we buy hotels, flights, visas and transport from, what
 // each booking costs us with them, what we've paid and what we still owe.
@@ -22,6 +23,10 @@ const toAdminSupplier = (s: Supplier, t: SupplierTotals = empty): AdminSupplier 
   contactPerson: s.contact_person,
   phone: s.phone,
   email: s.email,
+  gstin: s.gstin,
+  pan: s.pan,
+  address: s.address,
+  bankDetails: s.bank_details,
   notes: s.notes,
   active: s.active,
   ...t,
@@ -86,6 +91,37 @@ suppliersRouter.get("/:id", async (req, res) => {
   res.json(s);
 });
 
+/** Statement for the supplier: every cost (what we owe) and payment, oldest first, with a running balance. */
+suppliersRouter.get("/:id/statement.csv", async (req, res) => {
+  const id = parseId(req.params.id);
+  const s = id && (await loadSupplier(id));
+  if (!s) return void res.status(404).json({ ok: false, error: "Supplier not found" });
+  const rupees = (paise: number) => (paise / 100).toFixed(2);
+  const entries = [
+    ...s.costs.map((c) => ({
+      date: c.createdAt.slice(0, 10),
+      kind: "Cost",
+      ref: c.reference,
+      detail: [costCategoryLabels[c.category], c.customerName, c.note ?? c.packageTitle].filter(Boolean).join(" · "),
+      debit: c.amount,
+      credit: 0,
+    })),
+    ...s.payments
+      .filter((p) => !p.voidedAt)
+      .map((p) => ({ date: p.paidOn, kind: "Payment", ref: p.reference ?? "", detail: [p.method && (paymentMethodLabels[p.method as PaymentMethod] ?? p.method), p.note].filter(Boolean).join(" · "), debit: 0, credit: p.amount })),
+  ].sort((a, b) => a.date.localeCompare(b.date));
+  let balance = 0;
+  csv(
+    res,
+    `statement-${s.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+    ["Date", "Type", "Booking / reference", "Details", "Cost (₹)", "Paid (₹)", "Balance owed (₹)"],
+    entries.map((e) => {
+      balance += e.debit - e.credit;
+      return [e.date, e.kind, e.ref, e.detail, e.debit ? rupees(e.debit) : "", e.credit ? rupees(e.credit) : "", rupees(balance)];
+    }),
+  );
+});
+
 function isUniqueViolation(err: unknown) {
   return (err as { code?: string }).code === "23505";
 }
@@ -96,6 +132,10 @@ const columns = (d: z.output<typeof supplierInputSchema>) => ({
   contact_person: d.contactPerson,
   phone: d.phone,
   email: d.email?.toLowerCase() ?? null,
+  gstin: d.gstin,
+  pan: d.pan,
+  address: d.address,
+  bank_details: d.bankDetails,
   notes: d.notes,
   active: d.active,
 });

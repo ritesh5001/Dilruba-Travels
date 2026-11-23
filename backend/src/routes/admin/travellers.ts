@@ -18,6 +18,10 @@ travellersRouter.use((req, res, next) => (req.method === "GET" ? next() : requir
 function columns(t: z.output<typeof travellerInputSchema>) {
   return {
     full_name: t.fullName,
+    title: t.title,
+    first_name: t.firstName,
+    last_name: t.lastName,
+    pax_type: t.paxType,
     gender: t.gender,
     date_of_birth: t.dateOfBirth,
     phone: t.phone,
