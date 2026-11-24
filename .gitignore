@@ -45,3 +45,6 @@ next-env.d.ts
 # local database (npm run db:local)
 .data/
 .gstack/
+
+# database SSL certificates (Supabase prod-ca-*.crt)
+*.crt

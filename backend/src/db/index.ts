@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { Kysely, PostgresDialect } from "kysely";
 import pg from "pg";
 import { config } from "../config.ts";
@@ -11,19 +12,31 @@ pg.types.setTypeParser(pg.types.builtins.DATE, (v) => v);
 
 const SLOW_QUERY_MS = 300;
 
+/**
+ * Connection settings. With DATABASE_SSL_CA (Supabase's certificate), the server is verified
+ * against it; the URL's sslmode is dropped then, because pg lets it override this setting.
+ */
+function connection(): pg.PoolConfig {
+  const ca = config.DATABASE_SSL_CA;
+  if (!ca) return { connectionString: config.DATABASE_URL };
+  const url = new URL(config.DATABASE_URL);
+  for (const key of ["sslmode", "sslrootcert", "uselibpqcompat"]) url.searchParams.delete(key);
+  const pem = ca.includes("BEGIN CERTIFICATE") ? ca.replace(/\\n/g, "\n") : readFileSync(ca, "utf8");
+  return { connectionString: url.toString(), ssl: { ca: pem, rejectUnauthorized: true } };
+}
+
 export const pool = new pg.Pool({
-  connectionString: config.DATABASE_URL,
+  ...connection(),
   max: config.DATABASE_POOL_MAX,
   // Reconnecting to a hosted database costs several network round trips, so keep idle
-  // connections for 4 minutes (pg's default is 10 seconds). Neon suspends after 5 idle
-  // minutes, so we close them just before it would.
+  // connections for 4 minutes (pg's default is 10 seconds); the pooler may close them sooner.
   idleTimeoutMillis: 4 * 60_000,
   keepAlive: true,
   // Fail with an error instead of hanging if the database can't be reached.
   connectionTimeoutMillis: 20_000,
 });
 
-// The database can drop an idle connection (e.g. Neon suspending). Without this handler the
+// The database (or its connection pooler) can drop an idle connection. Without this handler the
 // error would crash the process; the pool simply opens a new connection on the next query.
 pool.on("error", (err) => {
   console.warn("[db] idle connection closed by the server:", err.message);

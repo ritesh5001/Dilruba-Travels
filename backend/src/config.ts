@@ -14,6 +14,10 @@ const schema = z.object({
   CORS_ORIGIN: optional,
   DATABASE_URL: z.string().trim().min(1, "DATABASE_URL is required (see backend/.env.example)"),
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).default(10),
+  // Supabase's certificate authority (Database settings → SSL configuration → Download
+  // certificate): the PEM text itself, or a path to the .crt file. With it the connection is
+  // encrypted and the server's identity checked.
+  DATABASE_SSL_CA: optional,
   // Used to build links in emails, e.g. https://dilrubatravels.com/booking?ref=DT7K2M9Q&t=…
   PUBLIC_SITE_URL: z.string().trim().url().default("http://localhost:3000"),
 

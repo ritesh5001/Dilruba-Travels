@@ -1,4 +1,4 @@
-import { mkdir, chmod, stat } from "node:fs/promises";
+import { mkdir, chmod, stat, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { sql } from "kysely";
@@ -22,10 +22,17 @@ try {
       const row = await trx.selectFrom(table).select((eb) => eb.fn.countAll<number>().as("n")).executeTakeFirstOrThrow();
       counts[table] = Number(row.n);
     }
+    // pg_dump needs Supabase's certificate as a file to verify the server.
+    const ca = config.DATABASE_SSL_CA;
+    let rootCert: string | undefined;
+    if (ca) {
+      rootCert = ca.includes("BEGIN CERTIFICATE") ? resolve(dir, "database-ca.crt") : ca;
+      if (rootCert !== ca) await writeFile(rootCert, ca.replace(/\\n/g, "\n"), { mode: 0o600 });
+    }
     await new Promise<void>((resolve, reject) => {
       const url = new URL(config.DATABASE_URL);
       const child = spawn(process.env.PG_DUMP_BIN || "pg_dump", ["--no-password", "--format=custom", "--file", backup], {
-        env: { ...process.env, PGHOST: url.hostname, PGPORT: url.port || "5432", PGUSER: decodeURIComponent(url.username), PGPASSWORD: decodeURIComponent(url.password), PGDATABASE: decodeURIComponent(url.pathname.slice(1)), PGSSLMODE: url.searchParams.get("sslmode") || "verify-full", PGCHANNELBINDING: url.searchParams.get("channel_binding") || "prefer" },
+        env: { ...process.env, PGHOST: url.hostname, PGPORT: url.port || "5432", PGUSER: decodeURIComponent(url.username), PGPASSWORD: decodeURIComponent(url.password), PGDATABASE: decodeURIComponent(url.pathname.slice(1)), PGSSLMODE: rootCert ? "verify-full" : url.searchParams.get("sslmode") || "verify-full", ...(rootCert ? { PGSSLROOTCERT: rootCert } : {}), PGCHANNELBINDING: url.searchParams.get("channel_binding") || "prefer" },
         stdio: ["ignore", "ignore", "pipe"],
       });
       let stderr = "";

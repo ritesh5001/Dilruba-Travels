@@ -96,10 +96,12 @@ Automatic emails run in the backend once an hour while it's awake: a reminder to
 When a booking is marked completed, the customer gets a feedback link; 4–5 star ratings are asked
 for a Google review, lower ratings email the owner.
 
-The database is on Neon's free plan, which allows a limited amount of awake time a month and
-sleeps the database after 5 idle minutes. Keep it that way: don't point an uptime monitor at
-`/api/health?db=1`, and keep background jobs hourly, or the allowance runs out and the backend
-can't start ("exceeded the quota").
+The database is Supabase Postgres. The backend connects through Supabase's **Session pooler**
+(Render has no IPv6, so the direct connection doesn't work; the transaction pooler on port 6543
+isn't used) and verifies the server with Supabase's certificate (`DATABASE_SSL_CA`). Migration
+0012 closes Supabase's automatic web API (`anon` / `authenticated` roles) over our tables, so
+customer data is only reachable through the backend. A free Supabase project pauses after a
+week with no database activity; restore it from the Supabase dashboard if that happens.
 
 - **Packages:** add, edit, hide or delete the packages listed on the website: title, category,
   price, days, places, highlights, hotels, day-by-day itinerary, inclusions, documents and FAQs.
@@ -155,7 +157,8 @@ All variables, with comments, are in the example files:
 | Where | Variable | Purpose |
 | --- | --- | --- |
 | frontend | `BACKEND_URL` | Where `/api/*` is proxied to. **Read at build time.** |
-| backend | `DATABASE_URL` | PostgreSQL connection (Neon, Render… in production; `?sslmode=require`) |
+| backend | `DATABASE_URL` | PostgreSQL connection: Supabase session pooler in production (`?sslmode=require`) |
+| backend | `DATABASE_SSL_CA` | Supabase's SSL certificate (PEM text or path to the `.crt`), so the server is verified |
 | backend | `PUBLIC_SITE_URL` | Site address used in email links |
 | backend | `ADMIN_EMAIL`, `ADMIN_PASSWORD_HASH` | The admin login |
 | backend | `SESSION_SECRET` | Signs admin cookies; 32+ random characters, required in production |
