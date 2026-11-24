@@ -7,7 +7,10 @@ import type { AdminNotification, NotificationFeed } from "@dilruba/shared/ops";
 import { adminFetch } from "@/lib/admin-api";
 import { formatDate } from "./ui";
 
-const POLL_MS = 60_000;
+// Every few minutes, and only while someone is using the panel: each check wakes the database,
+// and the free database plan has a monthly allowance of awake time.
+const POLL_MS = 3 * 60_000;
+const IDLE_AFTER_MS = 20 * 60_000;
 
 const icons: Record<string, typeof Bell> = { lead: Inbox, followup: Bell, booking: CalendarCheck, payment: Wallet, quote: FileText, feedback: Star };
 
@@ -33,13 +36,22 @@ export function NotificationBell() {
     // Fetching on mount and on a timer: alerts arrive from the server.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
+    let lastActive = Date.now();
+    const onActive = () => {
+      // Back from a long break: check straight away.
+      if (Date.now() - lastActive > IDLE_AFTER_MS) void load();
+      lastActive = Date.now();
+    };
     const timer = setInterval(() => {
-      if (document.visibilityState === "visible") void load();
+      if (document.visibilityState === "visible" && Date.now() - lastActive < IDLE_AFTER_MS) void load();
     }, POLL_MS);
     const onVisible = () => document.visibilityState === "visible" && void load();
+    const activity = ["pointerdown", "keydown", "mousemove", "scroll"] as const;
+    for (const e of activity) window.addEventListener(e, onActive, { passive: true });
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       clearInterval(timer);
+      for (const e of activity) window.removeEventListener(e, onActive);
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [load]);

@@ -91,10 +91,15 @@ a mistaken payment is voided with a reason, never deleted.
 - **Settings** (owner): invoice details (legal name, GSTIN, bank details), GST and TCS rates, the
   Google review link, a referral offer, and on/off switches for the automatic emails.
 
-Automatic emails run in the backend every 30 minutes while it's awake: a reminder to the customer
+Automatic emails run in the backend once an hour while it's awake: a reminder to the customer
 3 days before each instalment and once if it's overdue, and an 8am summary to `ADMIN_NOTIFY_EMAIL`.
 When a booking is marked completed, the customer gets a feedback link; 4–5 star ratings are asked
 for a Google review, lower ratings email the owner.
+
+The database is on Neon's free plan, which allows a limited amount of awake time a month and
+sleeps the database after 5 idle minutes. Keep it that way: don't point an uptime monitor at
+`/api/health?db=1`, and keep background jobs hourly, or the allowance runs out and the backend
+can't start ("exceeded the quota").
 
 - **Packages:** add, edit, hide or delete the packages listed on the website: title, category,
   price, days, places, highlights, hotels, day-by-day itinerary, inclusions, documents and FAQs.

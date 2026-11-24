@@ -9,13 +9,14 @@ import { addEvent } from "./crm.ts";
 import { notify, pruneNotifications, SUPERVISORS } from "./notifications.ts";
 import { getInternal, getSettings, setInternal } from "./settings.ts";
 
-// Background work, run every 5 minutes while the server is up: follow-up alerts for staff,
+// Background work, run every hour while the server is up: follow-up alerts for staff,
 // payment reminders to customers and the owner's morning summary. Each step records what it
 // sent, so a restart or a second run never sends the same thing twice. (A sleeping free-tier
-// host simply catches up on wake.)
+// host simply catches up on wake.) Hourly, not more often: each run wakes the database, and the
+// free database plan only allows so many awake hours a month (it sleeps after 5 idle minutes).
 
 const REMIND_DAYS_BEFORE = 3;
-const INTERVAL_MS = 5 * 60_000;
+const INTERVAL_MS = 60 * 60_000;
 /** Hour (India time) after which the morning summary goes out. */
 const DIGEST_HOUR = 8;
 
@@ -130,7 +131,7 @@ export function startJobs() {
     runJobs().catch((err: unknown) => {
       console.error("[jobs] background run failed:", err);
     });
-  // A minute after start (the database is ready and the first visitors are served), then every 5 minutes.
+  // A minute after start (the database is ready and the first visitors are served), then hourly.
   setTimeout(run, 60_000).unref();
   setInterval(run, INTERVAL_MS).unref();
 }

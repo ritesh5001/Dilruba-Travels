@@ -35,7 +35,8 @@ app.use((req, res, next) => {
   next();
 });
 
-// `?db=1` also runs a trivial query: point an uptime monitor at it to keep the database awake too.
+// `?db=1` also runs a trivial query. Don't point an uptime monitor at it: keeping the database
+// awake all day uses up the free database plan's monthly compute allowance.
 app.get("/api/health", async (req, res) => {
   if (req.query.db === "1") {
     const start = performance.now();
