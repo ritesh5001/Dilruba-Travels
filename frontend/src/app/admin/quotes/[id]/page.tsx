@@ -100,7 +100,7 @@ export default function QuoteDetailPage() {
               <ul className="mt-4 divide-y divide-line border-t border-line text-sm">
                 {q.items.map((i, n) => (
                   <li key={n} className="flex justify-between gap-3 py-2">
-                    <span>{i.label} × {i.quantity}</span>
+                    <span>{i.label} × {i.quantity}{i.detail && <span className="block text-xs text-muted">{i.detail}</span>}</span>
                     <span className="font-medium">{formatINR(i.quantity * i.unitPrice)}</span>
                   </li>
                 ))}

@@ -1,5 +1,5 @@
 import { formatINR } from "@dilruba/shared/booking";
-import { quoteTotal, todayIST, type PublicQuote, type QuoteStatus } from "@dilruba/shared/ops";
+import { quoteColumns, quoteTotal, todayIST, type PublicQuote, type QuoteStatus } from "@dilruba/shared/ops";
 import { db } from "../db/index.ts";
 import type { Customer, Quote } from "../db/schema.ts";
 import { notifyAdmin } from "../email/send.ts";
@@ -35,6 +35,7 @@ export async function toPublicQuote(q: Quote, c: Customer): Promise<PublicQuote>
     infants: q.infants,
     flights: q.flights,
     items: q.items,
+    columns: quoteColumns(q.price_columns),
     discount: q.discount,
     total: quoteTotal({ items: q.items, discount: q.discount }),
     deposit: q.deposit,

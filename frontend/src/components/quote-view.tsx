@@ -94,12 +94,16 @@ export function QuoteView() {
 
         <table className="mt-6 w-full text-sm">
           <thead className="border-b border-line text-left text-xs uppercase tracking-wide text-muted">
-            <tr><th className="py-2 font-medium">Item</th><th className="py-2 text-right font-medium">Amount</th></tr>
+            <tr><th className="py-2 font-medium">{quote.columns.item}</th><th className="py-2 text-right font-medium">{quote.columns.amount}</th></tr>
           </thead>
           <tbody className="divide-y divide-line">
             {quote.items.map((i, n) => (
               <tr key={n}>
-                <td className="py-3">{i.label}{i.quantity > 1 && <span className="text-muted"> × {i.quantity} @ {formatINR(i.unitPrice)}</span>}</td>
+                <td className="py-3">
+                  {i.label}
+                  {i.quantity !== 1 && <span className="text-muted"> × {i.quantity} @ {formatINR(i.unitPrice)}</span>}
+                  {i.detail && <span className="block whitespace-pre-wrap text-xs text-muted">{i.detail}</span>}
+                </td>
                 <td className="py-3 text-right">{formatINR(i.quantity * i.unitPrice)}</td>
               </tr>
             ))}

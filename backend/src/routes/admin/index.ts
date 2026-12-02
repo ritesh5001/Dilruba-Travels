@@ -31,6 +31,7 @@ import { hotelsRouter } from "./hotels.ts";
 import { departuresRouter } from "./departures.ts";
 import { leadsRouter } from "./leads.ts";
 import { mediaRouter, packagesRouter } from "./packages.ts";
+import { productsRouter } from "./products.ts";
 import { quotesRouter } from "./quotes.ts";
 import { reportsRouter } from "./reports.ts";
 import { reviewsRouter } from "./reviews.ts";
@@ -199,6 +200,8 @@ adminRouter.get("/dashboard", async (_req, res) => {
 // (Finer checks, e.g. Sales only seeing their own leads, live in the routers.)
 adminRouter.use("/leads", guard({ read: "leads.read", write: "leads.write" }), leadsRouter);
 adminRouter.use("/quotes", guard({ read: "leads.read", write: "quotes.write" }), quotesRouter);
+// Products for quotes: whoever writes quotes can add them.
+adminRouter.use("/products", guard({ read: "leads.read", write: "quotes.write" }), productsRouter);
 adminRouter.use("/bookings", requirePermission("bookings.read"), bookingsAdminRouter);
 adminRouter.use("/customers", guard({ read: "customers.read", write: "customers.write" }), customersRouter);
 adminRouter.use("/packages", guard({ read: "bookings.read", write: "catalog.write" }), packagesRouter);

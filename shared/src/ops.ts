@@ -470,7 +470,40 @@ export type NotificationFeed = { items: AdminNotification[]; unread: number };
 
 // ---------------- Quotes ----------------
 
-export type QuoteItem = { label: string; quantity: number; unitPrice: number };
+/** A price line. `detail` is a free-text column (dates, room, PNR, anything). */
+export type QuoteItem = { label: string; detail?: string | null; quantity: number; unitPrice: number };
+
+/** Headings of the price table, renamed per quote (e.g. "No. Pax" → "Rooms"). */
+export type QuoteColumns = { item: string; detail: string; quantity: string; price: string; amount: string };
+export const defaultQuoteColumns: QuoteColumns = { item: "Description", detail: "Details", quantity: "No. Pax", price: "Rate / Pax", amount: "Total Amount" };
+export const quoteColumnsSchema = z.object({
+  item: z.string().trim().max(40).default(""),
+  detail: z.string().trim().max(40).default(""),
+  quantity: z.string().trim().max(40).default(""),
+  price: z.string().trim().max(40).default(""),
+  amount: z.string().trim().max(40).default(""),
+});
+/** Saved headings with blanks filled from the defaults. */
+export const quoteColumns = (c: Partial<QuoteColumns> | null | undefined): QuoteColumns => ({
+  item: c?.item || defaultQuoteColumns.item,
+  detail: c?.detail || defaultQuoteColumns.detail,
+  quantity: c?.quantity || defaultQuoteColumns.quantity,
+  price: c?.price || defaultQuoteColumns.price,
+  amount: c?.amount || defaultQuoteColumns.amount,
+});
+
+// ---------------- Products (visa, ticket, insurance… added to quotes) ----------------
+
+export type AdminProduct = { id: number; name: string; category: string | null; price: number | null /* paise */; detail: string | null };
+
+export const productInputSchema = z.object({
+  name: z.string().trim().min(2, "Enter the product name").max(120),
+  category: optionalText(60),
+  /** Rupees; blank = no default price. */
+  price: z.union([z.literal("").transform(() => null), z.null(), rupees]).optional().transform((v) => v ?? null),
+  detail: optionalText(200),
+});
+export type ProductInput = z.input<typeof productInputSchema>;
 
 export function quoteTotal(q: { items: QuoteItem[]; discount: number }) {
   return Math.max(0, q.items.reduce((sum, i) => sum + i.quantity * i.unitPrice, 0) - q.discount);
@@ -492,6 +525,7 @@ export type AdminQuote = {
   children: number;
   infants: number;
   items: QuoteItem[];
+  columns: QuoteColumns;
   discount: number;
   deposit: number | null;
   total: number;
@@ -556,9 +590,17 @@ export const quoteInputSchema = z.object({
   children: z.coerce.number().int().min(0).max(200),
   infants: z.coerce.number().int().min(0).max(200).default(0),
   items: z
-    .array(z.object({ label: z.string().trim().min(1, "Describe each line").max(160), quantity: z.coerce.number().int().min(1).max(500), unitPrice: rupees }))
+    .array(
+      z.object({
+        label: z.string().trim().min(1, "Describe each line").max(300),
+        detail: z.string().trim().max(300).nullable().optional().transform((v) => v || null),
+        quantity: z.coerce.number().int().min(0).max(10_000),
+        unitPrice: rupees,
+      }),
+    )
     .min(1, "Add at least one price line")
-    .max(30),
+    .max(60),
+  columns: quoteColumnsSchema.nullable().optional(),
   discount: rupees.default(0),
   deposit: rupees.nullable().optional(),
   inclusions: z.array(z.string().trim().min(1).max(200)).max(40).default([]),
@@ -595,6 +637,7 @@ export type PublicQuote = {
   children: number;
   infants: number;
   items: QuoteItem[];
+  columns: QuoteColumns;
   discount: number;
   total: number;
   deposit: number | null;
@@ -788,6 +831,22 @@ export type Reports = {
   feedback: { count: number; average: number | null };
   repeatCustomers: number;
   referredLeads: number;
+  /** Every payment received (or refunded) between the chosen dates, newest first. */
+  payments: ReportPayment[];
+  /** What those payments add up to, refunds taken off. */
+  receivedInRange: number;
+};
+
+export type ReportPayment = {
+  id: number;
+  paidAt: string;
+  bookingId: number;
+  reference: string;
+  customerName: string;
+  /** Refunds are negative. */
+  amount: number;
+  method: string;
+  note: string | null;
 };
 
 export const audienceSegments = {

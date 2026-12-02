@@ -599,6 +599,34 @@ migrations["0012_private_on_supabase"] = {
   },
 };
 
+migrations["0013_products_quote_columns"] = {
+  async up(db: Kysely<any>) {
+    // Products the team adds to quotes: visa, air ticket, insurance, forex… with a default price.
+    await db.schema
+      .createTable("products")
+      .addColumn("id", "serial", (c) => c.primaryKey())
+      .addColumn("name", "text", (c) => c.notNull())
+      .addColumn("category", "text")
+      .addColumn("price", "integer")
+      .addColumn("detail", "text")
+      .addColumn("created_at", "timestamptz", (c) => c.notNull().defaultTo(sql`now()`))
+      .execute();
+    // Each quote can rename its price table's headings.
+    await db.schema.alterTable("quotes").addColumn("price_columns", "jsonb").execute();
+    // Same privacy as every other table on Supabase (see 0012).
+    await sql`
+      do $$
+      begin
+        alter table public.products enable row level security;
+        if exists (select 1 from pg_roles where rolname = 'anon') and exists (select 1 from pg_roles where rolname = 'authenticated') then
+          revoke all on public.products from anon, authenticated;
+          revoke all on sequence public.products_id_seq from anon, authenticated;
+        end if;
+      end $$;
+    `.execute(db);
+  },
+};
+
 const provider: MigrationProvider = {
   getMigrations: async () => migrations,
 };

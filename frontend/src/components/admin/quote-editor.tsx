@@ -7,13 +7,13 @@ import { Loader2, Plus, Trash2 } from "lucide-react";
 import { formatINR } from "@dilruba/shared/booking";
 import type { AdminPackage } from "@dilruba/shared/catalog";
 import type { AdminCustomer, AdminLeadDetail, Paged } from "@dilruba/shared/crm";
-import { cityLabel, formatDay, mainHotelCities, quoteKindLabels, quoteKinds, roomTypeLabels, roomTypes, todayIST, type AdminDeparture, type AdminHotel, type AdminQuote, type ItineraryDay, type QuoteHotel, type QuoteInput, type QuoteKind, type RoomType } from "@dilruba/shared/ops";
+import { cityLabel, defaultQuoteColumns, formatDay, mainHotelCities, quoteKindLabels, quoteKinds, roomTypeLabels, roomTypes, todayIST, type AdminDeparture, type AdminHotel, type AdminProduct, type AdminQuote, type ItineraryDay, type QuoteHotel, type QuoteColumns, type QuoteInput, type QuoteKind, type RoomType } from "@dilruba/shared/ops";
 import type { FlightLeg } from "@dilruba/shared/catalog";
 import { FlightsEditor, filledFlights } from "./flights-editor";
 import { adminFetch, useAction, useAdminData } from "@/lib/admin-api";
 import { Card, ErrorBox } from "./ui";
 
-type Line = { label: string; quantity: string; unitPrice: string };
+type Line = { label: string; detail: string; quantity: string; unitPrice: string };
 
 const addDays = (days: number) => new Date(Date.parse(`${todayIST()}T00:00:00Z`) + days * 864e5).toISOString().slice(0, 10);
 const rupees = (paise: number | null | undefined) => (paise == null ? "" : String(paise / 100));
@@ -42,8 +42,11 @@ export function QuoteEditor({ quote, lead, onSaved }: { quote?: AdminQuote; lead
   const [infants, setInfants] = useState(String(quote?.infants ?? 0));
   const [flights, setFlights] = useState<FlightLeg[]>(quote?.flights ?? []);
   const [lines, setLines] = useState<Line[]>(
-    quote?.items.map((i) => ({ label: i.label, quantity: String(i.quantity), unitPrice: rupees(i.unitPrice) })) ?? [{ label: "Package per person", quantity: String(lead?.travellers ?? 2), unitPrice: "" }],
+    quote?.items.map((i) => ({ label: i.label, detail: i.detail ?? "", quantity: String(i.quantity), unitPrice: rupees(i.unitPrice) })) ?? [{ label: "Package per person", detail: "", quantity: String(lead?.travellers ?? 2), unitPrice: "" }],
   );
+  const [columns, setColumns] = useState<QuoteColumns>(quote?.columns ?? defaultQuoteColumns);
+  const [renaming, setRenaming] = useState(false);
+  const { data: products } = useAdminData<AdminProduct[]>("/products");
   const [discount, setDiscount] = useState(rupees(quote?.discount) || "0");
   const [deposit, setDeposit] = useState(rupees(quote?.deposit));
   const [validUntil, setValidUntil] = useState(quote?.validUntil ?? addDays(7));
@@ -65,7 +68,7 @@ export function QuoteEditor({ quote, lead, onSaved }: { quote?: AdminQuote; lead
   const { data: departures } = useAdminData<AdminDeparture[]>(packageId ? `/departures?package=${packageId}` : null);
 
   const total = useMemo(() => {
-    const sum = lines.reduce((s, l) => s + (Number(l.quantity) || 0) * (Number(l.unitPrice) || 0), 0);
+    const sum = lines.reduce((s, l) => s + (l.quantity === "" ? 1 : Number(l.quantity) || 0) * (Number(l.unitPrice) || 0), 0);
     return Math.max(0, sum - (Number(discount) || 0));
   }, [lines, discount]);
 
@@ -73,7 +76,7 @@ export function QuoteEditor({ quote, lead, onSaved }: { quote?: AdminQuote; lead
   function packageLine(p: AdminPackage, room: RoomType | ""): Line {
     const price = (room && p.roomPrices?.[room]) || p.startingPrice;
     const sharing = room ? roomTypeLabels[room] : p.sharing;
-    return { label: `${p.title}${sharing ? ` – ${sharing}` : ""}, per person`, quantity: lines[0]?.quantity || adults, unitPrice: price ? String(price) : "" };
+    return { label: `${p.title}${sharing ? ` – ${sharing}` : ""}, per person`, detail: lines[0]?.detail ?? "", quantity: lines[0]?.quantity || adults, unitPrice: price ? String(price) : "" };
   }
 
   function choosePackage(id: number | "") {
@@ -105,6 +108,24 @@ export function QuoteEditor({ quote, lead, onSaved }: { quote?: AdminQuote; lead
 
   const setLine = (i: number, patch: Partial<Line>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
 
+  /** A product's price and details, for a new line or one being typed. */
+  const productLine = (p: AdminProduct): Line => ({ label: p.name, detail: p.detail ?? "", quantity: adults || "1", unitPrice: p.price == null ? "" : String(p.price / 100) });
+
+  function typeLabel(i: number, label: string) {
+    const p = products?.find((x) => x.name.toLowerCase() === label.trim().toLowerCase());
+    const l = lines[i]!;
+    // Picking a product from the suggestions fills its price and details, unless already written.
+    if (p) setLine(i, { label, unitPrice: l.unitPrice || (p.price == null ? "" : String(p.price / 100)), detail: l.detail || p.detail || "" });
+    else setLine(i, { label });
+  }
+
+  function addProduct(id: string) {
+    const p = products?.find((x) => String(x.id) === id);
+    if (!p) return;
+    // Replace the empty starter line rather than leaving it blank above the product.
+    setLines((ls) => (ls.length === 1 && !ls[0]!.label.trim() && !ls[0]!.unitPrice ? [productLine(p)] : [...ls, productLine(p)]));
+  }
+
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (!customer) return action.setError("Choose the customer first");
@@ -119,7 +140,8 @@ export function QuoteEditor({ quote, lead, onSaved }: { quote?: AdminQuote; lead
       adults: Number(adults),
       children: Number(children),
       infants: Number(infants) || 0,
-      items: lines.map((l) => ({ label: l.label, quantity: Number(l.quantity), unitPrice: Number(l.unitPrice) || 0 })),
+      items: lines.map((l) => ({ label: l.label, detail: l.detail.trim() || null, quantity: l.quantity === "" ? 1 : Number(l.quantity), unitPrice: Number(l.unitPrice) || 0 })),
+      columns,
       discount: Number(discount) || 0,
       deposit: deposit === "" ? null : Number(deposit),
       inclusions: inclusions.split("\n").map((s) => s.trim()).filter(Boolean),
@@ -222,23 +244,51 @@ export function QuoteEditor({ quote, lead, onSaved }: { quote?: AdminQuote; lead
 
       <Card title="Price">
         <div className="space-y-3">
-          <div className="hidden grid-cols-[1fr_80px_130px_110px_36px] gap-2 text-xs uppercase tracking-wide text-muted sm:grid">
-            <span>Description</span><span>Qty</span><span>Price each (₹)</span><span className="text-right">Amount</span><span />
+          <datalist id="q-products">{products?.map((p) => <option key={p.id} value={p.name}>{[p.category, p.price != null && formatINR(p.price)].filter(Boolean).join(" · ")}</option>)}</datalist>
+          {renaming && (
+            <div className="grid gap-2 rounded-xl bg-sand p-3 sm:grid-cols-5">
+              {(Object.keys(defaultQuoteColumns) as (keyof QuoteColumns)[]).map((k) => (
+                <div key={k}>
+                  <label htmlFor={`q-col-${k}`} className="text-xs text-muted">Heading for “{defaultQuoteColumns[k]}”</label>
+                  <input id={`q-col-${k}`} value={columns[k]} onChange={(e) => setColumns((c) => ({ ...c, [k]: e.target.value }))} placeholder={defaultQuoteColumns[k]} maxLength={40} className="field mt-1 bg-white !px-3 !py-2 text-sm" />
+                </div>
+              ))}
+              <p className="text-xs text-muted sm:col-span-5">These headings show on the quote page and the PDF. Leave one blank for the usual heading.</p>
+            </div>
+          )}
+          <div className="hidden grid-cols-[1.3fr_1fr_70px_120px_110px_36px] gap-2 text-xs uppercase tracking-wide text-muted md:grid">
+            <span>{columns.item || defaultQuoteColumns.item}</span>
+            <span>{columns.detail || defaultQuoteColumns.detail} <span className="normal-case">(optional)</span></span>
+            <span>{columns.quantity || defaultQuoteColumns.quantity}</span>
+            <span>{columns.price || defaultQuoteColumns.price} (₹)</span>
+            <span className="text-right">{columns.amount || defaultQuoteColumns.amount}</span>
+            <span />
           </div>
           {lines.map((l, i) => (
-            <div key={i} className="grid grid-cols-[1fr_auto] gap-2 rounded-xl border border-line p-3 sm:grid-cols-[1fr_80px_130px_110px_36px] sm:items-center sm:border-0 sm:p-0">
-              <input aria-label="Description" value={l.label} onChange={(e) => setLine(i, { label: e.target.value })} required placeholder="e.g. Quad sharing, per person" className="field col-span-2 sm:col-span-1" />
-              <input aria-label="Quantity" type="number" min="1" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} required className="field" />
-              <input aria-label="Price each in rupees" type="number" min="0" step="1" value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} required className="field" />
-              <span className="self-center text-right text-sm font-semibold">{formatINR((Number(l.quantity) || 0) * (Number(l.unitPrice) || 0) * 100)}</span>
+            <div key={i} className="grid grid-cols-2 gap-2 rounded-xl border border-line p-3 md:grid-cols-[1.3fr_1fr_70px_120px_110px_36px] md:items-start md:border-0 md:p-0">
+              <input aria-label={columns.item || "Description"} list="q-products" value={l.label} onChange={(e) => typeLabel(i, e.target.value)} required maxLength={300} placeholder="Anything: Umrah visa, air ticket, quad room…" className="field col-span-2 md:col-span-1" />
+              <textarea aria-label={columns.detail || "Details"} value={l.detail} onChange={(e) => setLine(i, { detail: e.target.value })} rows={1} maxLength={300} placeholder="Dates, PNR, room, notes…" className="field col-span-2 resize-y md:col-span-1" />
+              <input aria-label={columns.quantity || "Quantity"} type="number" min="0" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} placeholder="1" className="field" />
+              <input aria-label={`${columns.price || "Price each"} in rupees`} type="number" min="0" step="any" value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} placeholder="0" className="field" />
+              <span className="self-center text-sm font-semibold md:pt-3 md:text-right">{formatINR((l.quantity === "" ? 1 : Number(l.quantity) || 0) * (Number(l.unitPrice) || 0) * 100)}</span>
               <button type="button" onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))} disabled={lines.length === 1} className="justify-self-end rounded-full p-2 text-muted hover:bg-sand hover:text-brand disabled:opacity-30" aria-label="Remove line">
                 <Trash2 className="size-4" aria-hidden />
               </button>
             </div>
           ))}
-          <button type="button" onClick={() => setLines((ls) => [...ls, { label: "", quantity: "1", unitPrice: "" }])} className="inline-flex items-center gap-1.5 text-sm font-medium text-brand">
-            <Plus className="size-4" aria-hidden /> Add a line (child price, extra night, single supplement…)
-          </button>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+            <button type="button" onClick={() => setLines((ls) => [...ls, { label: "", detail: "", quantity: "1", unitPrice: "" }])} className="inline-flex items-center gap-1.5 text-sm font-medium text-brand">
+              <Plus className="size-4" aria-hidden /> Add a line
+            </button>
+            <label htmlFor="q-add-product" className="sr-only">Add a product</label>
+            <select id="q-add-product" value="" onChange={(e) => addProduct(e.target.value)} className="field w-auto appearance-none !py-2 text-sm" disabled={!products?.length}>
+              <option value="">{products?.length ? "+ Add a product…" : "No products yet"}</option>
+              {products?.map((p) => <option key={p.id} value={p.id}>{p.name}{p.price != null ? ` — ${formatINR(p.price)}` : ""}</option>)}
+            </select>
+            <Link href="/admin/products" className="text-sm text-muted hover:text-brand">Manage products</Link>
+            <button type="button" onClick={() => setRenaming((r) => !r)} className="text-sm text-muted hover:text-brand">{renaming ? "Done renaming" : "Rename columns"}</button>
+          </div>
+          <p className="text-xs text-muted">Write anything in any line. Price can be left blank (₹0) for included items; quantity blank counts as 1.</p>
         </div>
         <div className="mt-5 grid gap-4 border-t border-line pt-5 sm:grid-cols-3">
           <div>

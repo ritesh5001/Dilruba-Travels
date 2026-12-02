@@ -32,13 +32,32 @@ function range(query: Record<string, unknown>) {
   return { from, to, start: sql<Date>`(${from}::date)::timestamp at time zone 'Asia/Kolkata'`, end: sql<Date>`(${to}::date + 1)::timestamp at time zone 'Asia/Kolkata'` };
 }
 
+type PaymentRow = { provider: string; method: string | null; status: string };
+const paymentLabel = (r: PaymentRow) =>
+  `${r.status === "refunded" ? "Refund · " : ""}${r.provider === "manual" ? (paymentMethodLabels[r.method as PaymentMethod] ?? r.method ?? "") : `Online (${r.method ?? r.provider})`}`;
+
+/** Payments received or refunded between two instants, newest first. */
+function paymentsBetween(start: ReturnType<typeof sql<Date>> | null, end: ReturnType<typeof sql<Date>> | null) {
+  return db
+    .selectFrom("payments")
+    .innerJoin("bookings", "bookings.id", "payments.booking_id")
+    .innerJoin("customers", "customers.id", "bookings.customer_id")
+    .selectAll("payments")
+    .select(["bookings.reference", "bookings.invoice_number", "customers.name"])
+    .where("payments.status", "in", ["paid", "refunded"])
+    .$if(!!start, (q) => q.where("payments.paid_at", ">=", start!))
+    .$if(!!end, (q) => q.where("payments.paid_at", "<", end!))
+    .orderBy("payments.paid_at", "desc")
+    .execute();
+}
+
 reportsRouter.get("/", requireReports, async (req, res) => {
   const { from, to, start, end } = range(req.query);
   // "Package: Economy Umrah" and "Popup · /packages" group as "Package" and "Popup".
   const sourceGroup = sql<string>`coalesce(nullif(trim(split_part(split_part(coalesce(leads.source, ''), ':', 1), '·', 1)), ''), 'Unknown')`;
   const month = sql<string>`to_char(payments.paid_at at time zone 'Asia/Kolkata', 'YYYY-MM')`;
 
-  const [statusRows, sources, lost, staff, revenue, bookingsByMonth, categories, quotes, feedback, repeat, referred] = await Promise.all([
+  const [statusRows, sources, lost, staff, revenue, bookingsByMonth, categories, quotes, feedback, repeat, referred, paymentRows] = await Promise.all([
     db.selectFrom("leads").select(["status"]).select((eb) => eb.fn.countAll<number>().as("n")).where("created_at", ">=", start).where("created_at", "<", end).groupBy("status").execute(),
     db
       .selectFrom("leads")
@@ -126,6 +145,7 @@ reportsRouter.get("/", requireReports, async (req, res) => {
       .where("leads.created_at", ">=", start)
       .where("leads.created_at", "<", end)
       .executeTakeFirstOrThrow(),
+    paymentsBetween(start, end),
   ]);
 
   const byStatus = Object.fromEntries(leadStatuses.map((s) => [s, 0])) as Record<LeadStatus, number>;
@@ -163,6 +183,17 @@ reportsRouter.get("/", requireReports, async (req, res) => {
     feedback: { count: Number(feedback.count), average: feedback.average === null ? null : Number(feedback.average) },
     repeatCustomers: Number(repeat.n),
     referredLeads: Number(referred.n),
+    payments: paymentRows.map((p) => ({
+      id: p.id,
+      paidAt: (p.paid_at ?? p.created_at).toISOString(),
+      bookingId: p.booking_id,
+      reference: p.reference,
+      customerName: p.name,
+      amount: p.status === "refunded" ? -Number(p.amount) : Number(p.amount),
+      method: paymentLabel(p),
+      note: p.note,
+    })),
+    receivedInRange: paymentRows.reduce((sum, p) => sum + (p.status === "refunded" ? -Number(p.amount) : Number(p.amount)), 0),
   };
   res.json(body);
 });
@@ -311,16 +342,11 @@ reportsRouter.get("/export/bookings.csv", requireReports, async (_req, res) => {
   );
 });
 
-reportsRouter.get("/export/payments.csv", requireReports, async (_req, res) => {
-  const rows = await db
-    .selectFrom("payments")
-    .innerJoin("bookings", "bookings.id", "payments.booking_id")
-    .innerJoin("customers", "customers.id", "bookings.customer_id")
-    .selectAll("payments")
-    .select(["bookings.reference", "bookings.invoice_number", "customers.name"])
-    .where("payments.status", "in", ["paid", "refunded"])
-    .orderBy("payments.paid_at", "desc")
-    .execute();
+reportsRouter.get("/export/payments.csv", requireReports, async (req, res) => {
+  // With ?from=&to= only that date range (India time); without, every payment.
+  const dated = isDate(req.query.from) || isDate(req.query.to);
+  const { start, end } = range(req.query);
+  const rows = await paymentsBetween(dated ? start : null, dated ? end : null);
   csv(
     res,
     "payments",
@@ -332,7 +358,7 @@ reportsRouter.get("/export/payments.csv", requireReports, async (_req, res) => {
       r.name,
       // Refunds are negative, so the column adds up to what was actually kept.
       rupees(r.status === "refunded" ? -r.amount : r.amount),
-      `${r.status === "refunded" ? "Refund · " : ""}${r.provider === "manual" ? (paymentMethodLabels[r.method as PaymentMethod] ?? r.method) : `Online (${r.method ?? r.provider})`}`,
+      paymentLabel(r),
       r.provider_payment_id,
       r.note,
     ]),

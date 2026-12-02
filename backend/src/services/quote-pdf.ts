@@ -181,12 +181,19 @@ export function quotePdf(q: PublicQuote, settings: Settings): Promise<Buffer> {
 
   // ---- Billing table
   section("PAYMENT SUMMARY & BILLING BREAKDOWN");
+  const heads = q.columns;
+  const hasDetail = q.items.some((i) => i.detail);
+  const descW = W - 290;
   const cols = [
-    { title: "Description", x: M, w: W - 290, align: "left" as const },
-    { title: "No. Pax", x: M + W - 290, w: 60, align: "center" as const },
-    { title: "Rate / Pax (₹)", x: M + W - 230, w: 110, align: "right" as const },
-    { title: "Total Amount (₹)", x: M + W - 120, w: 110, align: "right" as const },
+    { title: heads.item, x: M, w: hasDetail ? Math.round(descW * 0.55) : descW, align: "left" as const },
+    ...(hasDetail ? [{ title: heads.detail, x: M + Math.round(descW * 0.55), w: descW - Math.round(descW * 0.55), align: "left" as const }] : []),
+    { title: heads.quantity, x: M + W - 290, w: 60, align: "center" as const },
+    { title: `${heads.price} (₹)`, x: M + W - 230, w: 110, align: "right" as const },
+    { title: `${heads.amount} (₹)`, x: M + W - 120, w: 110, align: "right" as const },
   ];
+  const [cItem, ...rest] = cols;
+  const cDetail = hasDetail ? rest.shift()! : null;
+  const [cQty, cPrice, cAmount] = rest as [(typeof cols)[number], (typeof cols)[number], (typeof cols)[number]];
   room(24);
   const hy = doc.y;
   doc.rect(M, hy, W, 20).fill(teal);
@@ -194,14 +201,19 @@ export function quotePdf(q: PublicQuote, settings: Settings): Promise<Buffer> {
   doc.y = hy + 20;
   q.items.forEach((item, i) => {
     doc.font("bold").fontSize(9);
-    const h = Math.max(22, doc.heightOfString(item.label, { width: cols[0].w - 12 }) + 12);
+    let h = Math.max(22, doc.heightOfString(item.label, { width: cItem!.w - 12 }) + 12);
+    if (cDetail && item.detail) {
+      doc.font("body").fontSize(9);
+      h = Math.max(h, doc.heightOfString(item.detail, { width: cDetail.w - 12 }) + 12);
+    }
     room(h);
     const top = doc.y;
     if (i % 2) doc.rect(M, top, W, h).fill("#f7fbfa");
-    text(item.label, cols[0].x + 8, top + 6, { font: "bold", size: 9, width: cols[0].w - 12 });
-    text(String(item.quantity), cols[1].x + 8, top + 6, { size: 9, width: cols[1].w - 8, align: "center" });
-    text(money(item.unitPrice), cols[2].x + 8, top + 6, { size: 9, width: cols[2].w - 8, align: "right" });
-    text(money(item.quantity * item.unitPrice), cols[3].x + 8, top + 6, { size: 9, width: cols[3].w - 8, align: "right" });
+    text(item.label, cItem!.x + 8, top + 6, { font: "bold", size: 9, width: cItem!.w - 12 });
+    if (cDetail && item.detail) text(item.detail, cDetail.x + 8, top + 6, { size: 9, width: cDetail.w - 12 });
+    text(String(item.quantity), cQty.x + 8, top + 6, { size: 9, width: cQty.w - 8, align: "center" });
+    text(money(item.unitPrice), cPrice.x + 8, top + 6, { size: 9, width: cPrice.w - 8, align: "right" });
+    text(money(item.quantity * item.unitPrice), cAmount.x + 8, top + 6, { size: 9, width: cAmount.w - 8, align: "right" });
     doc.moveTo(M, top + h).lineTo(M + W, top + h).lineWidth(0.6).strokeColor(line).stroke();
     doc.y = top + h;
   });

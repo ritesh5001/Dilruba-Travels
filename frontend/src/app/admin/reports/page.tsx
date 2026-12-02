@@ -1,14 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { Download } from "lucide-react";
+import Link from "next/link";
+import { CalendarDays, Download } from "lucide-react";
 import { formatINR, leadStatuses, leadStatusLabels } from "@dilruba/shared/booking";
-import { todayIST, type Reports } from "@dilruba/shared/ops";
+import { formatDay, todayIST, type Reports } from "@dilruba/shared/ops";
 import { useAdminData } from "@/lib/admin-api";
 import { Card, Empty, ErrorBox, Loading, PageHeader, exportUrl } from "@/components/admin/ui";
 
 const daysAgo = (n: number) => todayIST(new Date(Date.now() - n * 864e5));
 const ranges = [
+  { label: "Today", from: () => todayIST() },
+  { label: "This month", from: () => `${todayIST().slice(0, 7)}-01` },
   { label: "Last 30 days", from: () => daysAgo(29) },
   { label: "Last 90 days", from: () => daysAgo(89) },
   { label: "This year", from: () => `${todayIST().slice(0, 4)}-01-01` },
@@ -42,9 +45,12 @@ function Bar({ label, value, max, display, hint }: { label: string; value: numbe
 }
 
 export default function ReportsPage() {
-  const [range, setRange] = useState(1);
-  const from = ranges[range]!.from();
-  const { data: r, error, reload } = useAdminData<Reports>(`/reports?from=${from}&to=${todayIST()}`);
+  const [range, setRange] = useState(3);
+  const [custom, setCustom] = useState({ from: `${todayIST().slice(0, 7)}-01`, to: todayIST() });
+  const picking = range === ranges.length;
+  const from = picking ? custom.from : ranges[range]!.from();
+  const to = picking ? custom.to : todayIST();
+  const { data: r, error, reload } = useAdminData<Reports>(`/reports?from=${from}&to=${to}`);
 
   return (
     <>
@@ -65,7 +71,30 @@ export default function ReportsPage() {
             {x.label}
           </button>
         ))}
+        <button type="button" onClick={() => setRange(ranges.length)} className={`shrink-0 rounded-full px-3.5 py-1.5 text-sm font-medium ${picking ? "bg-ink text-white" : "bg-white text-ink/70 ring-1 ring-line hover:text-ink"}`}>
+          <CalendarDays className="mr-1 inline size-4" aria-hidden /> Pick dates
+        </button>
       </div>
+      {picking && (
+        <div className="-mt-3 mb-6 flex flex-wrap items-end gap-3">
+          {(["from", "to"] as const).map((k) => (
+            <div key={k}>
+              <label htmlFor={`report-${k}`} className="text-xs text-muted">{k === "from" ? "From" : "To"}</label>
+              <input
+                id={`report-${k}`}
+                type="date"
+                value={custom[k]}
+                max={k === "from" ? custom.to : todayIST()}
+                min={k === "to" ? custom.from : undefined}
+                onChange={(e) => e.target.value && setCustom({ ...custom, [k]: e.target.value })}
+                onClick={(e) => e.currentTarget.showPicker?.()}
+                className="field !py-2 text-sm"
+              />
+            </div>
+          ))}
+          <button type="button" onClick={() => setCustom({ from: custom.to, to: custom.to })} className="btn btn-outline !py-2 text-sm">Just one day</button>
+        </div>
+      )}
 
       {error ? (
         <ErrorBox message={error} onRetry={reload} />
@@ -132,6 +161,39 @@ export default function ReportsPage() {
                 </div>
               );
             })()}
+          </Card>
+
+          <Card
+            title={`Payments received ${from === to ? `on ${formatDay(from)}` : `${formatDay(from)} – ${formatDay(to)}`}`}
+            className="xl:col-span-2"
+            actions={<a href={exportUrl(`payments.csv?from=${from}&to=${to}`)} className="text-sm font-medium text-brand"><Download className="mr-1 inline size-4" aria-hidden />CSV</a>}
+          >
+            <p className="mb-4 font-display text-3xl font-semibold">
+              {formatINR(r.receivedInRange)}
+              <span className="ml-2 text-sm font-normal text-muted">from {r.payments.length} payment{r.payments.length === 1 ? "" : "s"}</span>
+            </p>
+            {r.payments.length === 0 ? (
+              <Empty>No payments in these dates.</Empty>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[560px] text-sm">
+                  <thead className="text-left text-xs uppercase tracking-wide text-muted">
+                    <tr><th className="py-2 font-medium">Date</th><th className="py-2 font-medium">Customer</th><th className="py-2 font-medium">Booking</th><th className="py-2 font-medium">How</th><th className="py-2 text-right font-medium">Amount</th></tr>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {r.payments.map((p) => (
+                      <tr key={p.id}>
+                        <td className="py-2.5 whitespace-nowrap">{new Date(p.paidAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}</td>
+                        <td className="py-2.5">{p.customerName}{p.note && <span className="block text-xs text-muted">{p.note}</span>}</td>
+                        <td className="py-2.5"><Link href={`/admin/bookings/${p.bookingId}`} className="font-medium text-brand">{p.reference}</Link></td>
+                        <td className="py-2.5">{p.method}</td>
+                        <td className={`py-2.5 text-right font-semibold ${p.amount < 0 ? "text-red-600" : ""}`}>{formatINR(p.amount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </Card>
 
           <Card title="Bookings & profit by category">

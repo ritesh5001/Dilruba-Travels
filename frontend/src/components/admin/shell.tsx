@@ -95,7 +95,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     router.replace("/admin/login");
   }
 
-  const isActive = (href: string) => (href === "/admin" ? pathname === "/admin" : pathname.startsWith(href));
+  const isActive = (href: string) => (href === "/admin" ? pathname === "/admin" : pathname.startsWith(href) || (href === "/admin/quotes" && pathname.startsWith("/admin/products")));
 
   return (
     <div className="flex min-h-full flex-1 flex-col bg-sand lg:flex-row">

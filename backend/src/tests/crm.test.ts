@@ -83,6 +83,23 @@ try {
   const other = (await request("/admin/customers", "POST", { name: "Other Customer", phone: "+919822223333" }, 201)).json;
   await request(`/admin/customers/${cid}`, "PATCH", { phone: "+919822223333" }, 409);
   const quote = (await request("/admin/quotes", "POST", { customerId: cid, title: "Umrah test quotation", adults: 2, children: 0, items: [{ label: "Double sharing", quantity: 2, unitPrice: 110000 }], inclusions: ["Flights", "Hotel"] }, 201)).json;
+  // Products for quotes, and free-form lines with a details column and renamed headings.
+  const visa = (await request("/admin/products", "POST", { name: "Umrah visa", category: "Visa", price: "12000", detail: "30 days" }, 201)).json;
+  assert.equal(visa.price, 1200000);
+  assert.equal((await request("/admin/products", "POST", { name: "Travel insurance", price: "" }, 201)).json.price, null);
+  await request(`/admin/products/${visa.id}`, "PUT", { name: "Umrah visa (e-visa)", category: "Visa", price: 13000 });
+  assert.equal((await request("/admin/products")).json.length, 2);
+  const custom = (await request("/admin/quotes", "POST", {
+    customerId: cid, title: "Custom quote", adults: 2, children: 0, kind: "custom",
+    items: [{ label: "Umrah visa (e-visa)", detail: "PNR AB12CD · 12–26 Mar", quantity: 2, unitPrice: 13000 }, { label: "Ziyarat tour", quantity: 0, unitPrice: 0 }],
+    columns: { item: "Service", detail: "Notes", quantity: "Rooms", price: "", amount: "" },
+  }, 201)).json;
+  assert.equal(custom.items[0].detail, "PNR AB12CD · 12–26 Mar"); assert.equal(custom.total, 2600000);
+  assert.equal(custom.columns.quantity, "Rooms"); assert.equal(custom.columns.price, "Rate / Pax");
+  const customPdf = await fetch(`${base}/admin/quotes/${custom.id}/pdf`, { headers: { Cookie: cookie } });
+  assert.equal(customPdf.status, 200);
+  await writeFile(join(dir, "custom-quotation.pdf"), Buffer.from(await customPdf.arrayBuffer()));
+  await request(`/admin/products/${visa.id}`, "DELETE");
   const pdf = await fetch(`${base}/admin/quotes/${quote.id}/pdf`, { headers: { Cookie: cookie } });
   assert.equal(pdf.status, 200); assert.equal(pdf.headers.get("content-type"), "application/pdf");
   const bytes = Buffer.from(await pdf.arrayBuffer()); assert.equal(bytes.subarray(0, 5).toString(), "%PDF-");

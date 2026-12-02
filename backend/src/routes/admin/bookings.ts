@@ -558,7 +558,7 @@ async function invoiceData(id: number): Promise<InvoiceData | null> {
   const roomName = b.room_type ? ` – ${roomTypeLabels[b.room_type]}` : "";
   const items: InvoiceData["items"] = quoted
     ? [
-        ...quote.items.map((i) => ({ description: i.label, quantity: i.quantity, rate: i.unitPrice, amount: i.quantity * i.unitPrice })),
+        ...quote.items.map((i) => ({ description: i.detail ? `${i.label} – ${i.detail}` : i.label, quantity: i.quantity, rate: i.unitPrice, amount: i.quantity * i.unitPrice })),
         ...(quote.discount > 0 ? [{ description: "Discount", quantity: 1, rate: -quote.discount, amount: -quote.discount }] : []),
       ]
     : b.total_amount % pax === 0

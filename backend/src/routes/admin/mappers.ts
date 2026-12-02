@@ -1,6 +1,6 @@
 import type { AdminBooking, AdminLead, AdminNote, AdminPayment, CustomerRef } from "@dilruba/shared/crm";
 import type { CategorySlug } from "@dilruba/shared/catalog";
-import { quoteTotal, type AdminCost, type AdminDeparture, type AdminQuote, type AdminTraveller, type TravellerDocument } from "@dilruba/shared/ops";
+import { quoteColumns, quoteTotal, type AdminCost, type AdminDeparture, type AdminQuote, type AdminTraveller, type TravellerDocument } from "@dilruba/shared/ops";
 import { db } from "../../db/index.ts";
 import type { Booking, BookingCost, Departure, Lead, Note, Payment, Quote, Traveller } from "../../db/schema.ts";
 import { quoteLink, quotePdfLink } from "../../email/templates.ts";
@@ -222,6 +222,7 @@ export function toAdminQuote(q: Quote & CustomerCols): AdminQuote {
     infants: q.infants,
     flights: q.flights,
     items: q.items,
+    columns: quoteColumns(q.price_columns),
     discount: q.discount,
     deposit: q.deposit,
     total: quoteTotal({ items: q.items, discount: q.discount }),

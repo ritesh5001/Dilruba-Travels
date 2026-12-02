@@ -7,6 +7,7 @@ import { formatINR } from "@dilruba/shared/booking";
 import type { Paged } from "@dilruba/shared/crm";
 import { quoteStatuses, quoteStatusLabels, type AdminQuote } from "@dilruba/shared/ops";
 import { useAdminData } from "@/lib/admin-api";
+import { QuoteTabs } from "@/components/admin/quote-tabs";
 import { Empty, ErrorBox, ListFilters, Loading, PageHeader, Pagination, QuoteBadge, formatDate } from "@/components/admin/ui";
 
 export default function QuotesPage() {
@@ -20,6 +21,7 @@ export default function QuotesPage() {
         subtitle="Written quotes customers can open and accept online. An accepted quote becomes a booking."
         actions={<Link href="/admin/quotes/new" className="btn btn-primary !py-2"><Plus className="size-4" aria-hidden /> New quote</Link>}
       />
+      <QuoteTabs />
       <ListFilters statuses={quoteStatuses.map((s) => ({ value: s, label: quoteStatusLabels[s] }))} />
       {error ? (
         <ErrorBox message={error} onRetry={reload} />

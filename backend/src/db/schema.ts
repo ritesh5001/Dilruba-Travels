@@ -1,6 +1,6 @@
 import type { BookingStatus, LeadStatus } from "@dilruba/shared/booking";
 import type { FlightLeg } from "@dilruba/shared/catalog";
-import type { CostCategory, DepartureStatus, DocumentKind, ItineraryDay, PaxType, QuoteHotel, QuoteItem, QuoteKind, QuoteStatus, RoomType, StaffRole, SupplierType, VisaStatus } from "@dilruba/shared/ops";
+import type { CostCategory, DepartureStatus, DocumentKind, ItineraryDay, PaxType, QuoteColumns, QuoteHotel, QuoteItem, QuoteKind, QuoteStatus, RoomType, StaffRole, SupplierType, VisaStatus } from "@dilruba/shared/ops";
 import type { ColumnType, Generated, Insertable, Selectable } from "kysely";
 
 type CreatedAt = ColumnType<Date, Date | string | undefined, never>;
@@ -267,6 +267,8 @@ export interface QuoteTable {
   adults: number;
   children: number;
   items: Json<QuoteItem[]>;
+  /** Renamed price table headings (blank = default). */
+  price_columns: ColumnType<Partial<QuoteColumns> | null, string | null | undefined, string | null>;
   discount: ColumnType<number, number | undefined, number>;
   deposit: number | null;
   inclusions: Json<string[]>;
@@ -343,6 +345,16 @@ export interface SupplierPaymentTable {
   created_at: CreatedAt;
 }
 
+export interface ProductTable {
+  id: Generated<number>;
+  name: string;
+  category: string | null;
+  /** Default price in paise. */
+  price: number | null;
+  detail: string | null;
+  created_at: CreatedAt;
+}
+
 export interface HotelTable {
   id: Generated<number>;
   /** Any city; older rows say "makkah" / "madinah". */
@@ -385,6 +397,7 @@ export interface Database {
   supplier_payments: SupplierPaymentTable;
   notifications: NotificationTable;
   hotels: HotelTable;
+  products: ProductTable;
   settings: SettingTable;
   customers: CustomerTable;
   leads: LeadTable;
