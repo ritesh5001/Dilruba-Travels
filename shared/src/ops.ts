@@ -424,9 +424,18 @@ export type SupplierPayment = {
 };
 
 export type AdminSupplierDetail = AdminSupplier & {
-  costs: (AdminCost & { bookingId: number; reference: string; customerName: string; packageTitle: string })[];
+  /** Costs on bookings, and bills from the supplier that aren't for one booking (booking fields null). */
+  costs: (AdminCost & { bookingId: number | null; reference: string | null; customerName: string | null; packageTitle: string | null })[];
   payments: SupplierPayment[];
 };
+
+/** A bill from a supplier added on the supplier's page: not tied to a booking. */
+export const supplierCostSchema = z.object({
+  category: z.enum(costCategories),
+  amount: rupees.refine((n) => n > 0, "Enter the amount"),
+  billDate: isoDate,
+  note: optionalText(300),
+});
 
 export const supplierInputSchema = z.object({
   name: z.string().trim().min(2, "Enter the supplier's name").max(120),
@@ -514,6 +523,8 @@ export type AdminQuote = {
   reference: string;
   status: QuoteStatus;
   kind: QuoteKind;
+  /** The product picked under "Quote for" (Visa, Air ticket, Holidays…), if any. */
+  service: string | null;
   title: string;
   customer: { id: number; name: string; phone: string; email: string | null };
   leadId: number | null;
@@ -586,6 +597,7 @@ export const quoteInputSchema = z.object({
     .optional()
     .transform((v) => v || null),
   kind: z.enum(quoteKinds).default("custom"),
+  service: optionalText(120),
   adults: z.coerce.number().int().min(1).max(200),
   children: z.coerce.number().int().min(0).max(200),
   infants: z.coerce.number().int().min(0).max(200).default(0),

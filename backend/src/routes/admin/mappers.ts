@@ -217,6 +217,7 @@ export function toAdminQuote(q: Quote & CustomerCols): AdminQuote {
     bookingId: q.booking_id,
     travelMonth: q.travel_month,
     kind: q.kind,
+    service: q.service,
     adults: q.adults,
     children: q.children,
     infants: q.infants,

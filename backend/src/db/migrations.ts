@@ -627,6 +627,15 @@ migrations["0013_products_quote_columns"] = {
   },
 };
 
+migrations["0014_supplier_bills_quote_service"] = {
+  async up(db: Kysely<any>) {
+    // Bills from a supplier entered on the supplier's page aren't for one booking.
+    await sql`alter table booking_costs alter column booking_id drop not null`.execute(db);
+    // The product picked under "Quote for" (Visa, Air ticket, Holidays…).
+    await db.schema.alterTable("quotes").addColumn("service", "text").execute();
+  },
+};
+
 const provider: MigrationProvider = {
   getMigrations: async () => migrations,
 };

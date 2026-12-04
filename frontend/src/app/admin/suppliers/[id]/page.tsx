@@ -5,12 +5,15 @@ import { useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Ban, Check, Copy, Download, Loader2, Mail, Pencil, Phone, Trash2 } from "lucide-react";
 import { formatINR, paymentMethodLabels, paymentMethods } from "@dilruba/shared/booking";
-import { costCategoryLabels, formatDay, supplierTypeLabels, todayIST, type AdminSupplierDetail } from "@dilruba/shared/ops";
+import { costCategories, costCategoryLabels, formatDay, supplierTypeLabels, todayIST, type AdminSupplierDetail } from "@dilruba/shared/ops";
 import { adminFetch, useAction, useAdminData } from "@/lib/admin-api";
 import { WhatsAppIcon } from "@/components/icons";
 import { SupplierForm } from "@/components/admin/supplier-form";
 import { Badge, Card, Empty, ErrorBox, Field, Loading, PageHeader, customerWhatsapp, formatDate } from "@/components/admin/ui";
 import { useCan } from "@/components/admin/shell";
+
+/** What a bill from each kind of supplier is usually for. */
+const billCategory = { airline: "flight", hotel: "hotel", visa: "visa", transport: "transport", ground: "transport", insurance: "insurance", other: "other" } as const;
 
 const stateBadge = { paid: <Badge color="green">Paid</Badge>, part_paid: <Badge color="blue">Part paid</Badge>, unpaid: <Badge color="amber">Unpaid</Badge> } as const;
 
@@ -85,7 +88,7 @@ export default function SupplierDetailPage() {
 
       <div className="mb-6 grid gap-3 sm:grid-cols-3">
         {[
-          { label: "Total costs", value: formatINR(s.totalCosts), hint: `${s.costCount} cost${s.costCount === 1 ? "" : "s"} on bookings` },
+          { label: "Total costs", value: formatINR(s.totalCosts), hint: `${s.costCount} bill${s.costCount === 1 ? "" : "s"} and booking cost${s.costCount === 1 ? "" : "s"}` },
           { label: "Paid", value: formatINR(s.totalPaid) },
           { label: "Still owed", value: formatINR(s.owed), alert: s.owed > 0 },
         ].map((t) => (
@@ -99,25 +102,49 @@ export default function SupplierDetailPage() {
 
       <div className="grid gap-6 xl:grid-cols-[1fr_380px] [&>*]:min-w-0">
         <div className="space-y-6">
-          <Card title="Costs on bookings">
+          <Card title="Bills and costs">
             {s.costs.length === 0 ? (
-              <Empty>No costs yet. Add a cost on a booking and choose this supplier.</Empty>
+              <Empty>No bills yet. Add one with “Add a bill”, or add a cost on a booking and choose this supplier.</Empty>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[560px] text-left text-sm">
                   <thead className="text-xs uppercase tracking-wide text-muted">
-                    <tr><th className="py-2 pr-3 font-medium">Booking</th><th className="py-2 pr-3 font-medium">For</th><th className="py-2 pr-3 text-right font-medium">Amount</th><th className="py-2 font-medium">Status</th></tr>
+                    <tr><th className="py-2 pr-3 font-medium">Bill / booking</th><th className="py-2 pr-3 font-medium">For</th><th className="py-2 pr-3 text-right font-medium">Amount</th><th className="py-2 font-medium">Status</th><th className="py-2" /></tr>
                   </thead>
                   <tbody className="divide-y divide-line">
                     {s.costs.map((c) => (
                       <tr key={c.id}>
                         <td className="py-2.5 pr-3">
-                          <Link href={`/admin/bookings/${c.bookingId}`} className="font-medium hover:text-brand">{c.reference}</Link>
-                          <p className="text-xs text-muted">{c.customerName}</p>
+                          {c.bookingId ? (
+                            <>
+                              <Link href={`/admin/bookings/${c.bookingId}`} className="font-medium hover:text-brand">{c.reference}</Link>
+                              <p className="text-xs text-muted">{c.customerName}</p>
+                            </>
+                          ) : (
+                            <>
+                              <p className="font-medium">Supplier bill</p>
+                              <p className="text-xs text-muted">{formatDate(c.createdAt)}</p>
+                            </>
+                          )}
                         </td>
                         <td className="py-2.5 pr-3">{costCategoryLabels[c.category]}<p className="text-xs text-muted">{c.note ?? c.packageTitle}</p></td>
                         <td className="whitespace-nowrap py-2.5 pr-3 text-right font-semibold">{formatINR(c.amount)}{c.state === "part_paid" && <p className="text-xs font-normal text-muted">{formatINR(c.covered)} paid</p>}</td>
                         <td className="py-2.5">{stateBadge[c.state]}</td>
+                        <td className="py-2.5 text-right">
+                          {!c.bookingId && (
+                            <button
+                              type="button"
+                              disabled={action.busy}
+                              onClick={() => {
+                                if (window.confirm(`Remove this ${formatINR(c.amount)} bill? Use this only for a bill entered by mistake.`)) void run(`/costs/${c.id}`, "DELETE", undefined, "Bill removed.");
+                              }}
+                              aria-label={`Remove the ${formatINR(c.amount)} bill`}
+                              className="rounded-md p-1.5 text-muted hover:bg-sand hover:text-brand disabled:opacity-50"
+                            >
+                              <Trash2 className="size-4" aria-hidden />
+                            </button>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -175,6 +202,47 @@ export default function SupplierDetailPage() {
         </div>
 
         <div className="space-y-6">
+          <Card title="Add a bill">
+            <form
+              key={`bill-${s.costCount}`}
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const f = new FormData(e.currentTarget);
+                await run(
+                  "/costs",
+                  "POST",
+                  { amount: Number(f.get("amount")), category: f.get("category"), billDate: f.get("billDate"), note: f.get("note") },
+                  "Bill added.",
+                );
+              }}
+              className="grid gap-3"
+            >
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="sb-amount" className="label">Amount (₹)</label>
+                  <input id="sb-amount" name="amount" type="number" min="1" step="any" required className="field" />
+                </div>
+                <div>
+                  <label htmlFor="sb-date" className="label">Bill date</label>
+                  <input id="sb-date" name="billDate" type="date" max={today} defaultValue={today} required className="field" />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="sb-cat" className="label">For</label>
+                <select id="sb-cat" name="category" defaultValue={billCategory[s.type]} className="field appearance-none">
+                  {costCategories.map((c) => <option key={c} value={c}>{costCategoryLabels[c]}</option>)}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="sb-note" className="label">Note <span className="font-normal text-muted">(invoice no., group, rooms…)</span></label>
+                <input id="sb-note" name="note" maxLength={300} placeholder="e.g. Invoice 214 · Ramadan group A · 12 rooms" className="field" />
+              </div>
+              <button type="submit" disabled={action.busy} className="btn btn-outline disabled:opacity-50">
+                {action.busy && <Loader2 className="size-4 animate-spin" aria-hidden />} Add bill from {s.name}
+              </button>
+              <p className="text-xs text-muted">What you owe {s.name}. No booking reference needed.</p>
+            </form>
+          </Card>
           <Card title="Record a payment">
             <form
               key={s.payments.length}

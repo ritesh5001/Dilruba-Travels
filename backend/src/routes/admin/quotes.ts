@@ -94,6 +94,7 @@ function columns(d: z.output<typeof quoteInputSchema>) {
     title: d.title,
     travel_month: d.travelMonth,
     kind: d.kind,
+    service: d.service,
     adults: d.adults,
     children: d.children,
     infants: d.infants,

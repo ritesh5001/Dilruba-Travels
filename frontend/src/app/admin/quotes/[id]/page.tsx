@@ -92,7 +92,7 @@ export default function QuoteDetailPage() {
           {locked ? (
             <Card title={q.bookingId ? "Accepted quote" : "Quote"}>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Trip">{q.title}</Field>
+                <Field label="Trip">{q.title}{q.service && <span className="block text-xs text-muted">Quote for: {q.service}</span>}</Field>
                 <Field label="Travel">{formatTravelMonth(q.travelMonth)}</Field>
                 <Field label="Travellers">{q.adults} adults, {q.children} children</Field>
                 <Field label="Total">{formatINR(q.total)}</Field>

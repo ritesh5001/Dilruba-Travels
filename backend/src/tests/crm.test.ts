@@ -99,6 +99,21 @@ try {
   const customPdf = await fetch(`${base}/admin/quotes/${custom.id}/pdf`, { headers: { Cookie: cookie } });
   assert.equal(customPdf.status, 200);
   await writeFile(join(dir, "custom-quotation.pdf"), Buffer.from(await customPdf.arrayBuffer()));
+  // A quote "for" a product records it.
+  const visaQuote = (await request("/admin/quotes", "POST", { customerId: cid, title: "Umrah visa", adults: 1, children: 0, kind: "custom", service: "Umrah visa (e-visa)", items: [{ label: "Umrah visa (e-visa)", quantity: 1, unitPrice: 13000 }] }, 201)).json;
+  assert.equal(visaQuote.service, "Umrah visa (e-visa)");
+  assert.equal((await request(`/admin/quotes/${visaQuote.id}`, "PUT", { customerId: cid, title: "Umrah visa", adults: 1, children: 0, kind: "umrah", items: [{ label: "Visa", quantity: 1, unitPrice: 1 }] })).json.service, null);
+  // Supplier bills: no booking needed, paid off oldest first, removable, none dated ahead.
+  const hotelCo = (await request("/admin/suppliers", "POST", { name: "Al Saudi Travels", type: "hotel" }, 201)).json;
+  await request(`/admin/suppliers/${hotelCo.id}/costs`, "POST", { category: "hotel", amount: 50000, billDate: "2099-01-01" }, 400);
+  let sup = (await request(`/admin/suppliers/${hotelCo.id}/costs`, "POST", { category: "hotel", amount: 200000, billDate: "2026-11-20", note: "Invoice 214" }, 201)).json;
+  sup = (await request(`/admin/suppliers/${hotelCo.id}/payments`, "POST", { amount: 150000, paidOn: "2026-11-22", method: "bank_transfer" }, 201)).json;
+  assert.equal(sup.totalCosts, 20000000); assert.equal(sup.owed, 5000000);
+  assert.equal(sup.costs[0].bookingId, null); assert.equal(sup.costs[0].state, "part_paid"); assert.equal(sup.costs[0].note, "Invoice 214");
+  const statement = await fetch(`${base}/admin/suppliers/${hotelCo.id}/statement.csv`, { headers: { Cookie: cookie } });
+  assert.match(await statement.text(), /Supplier bill/);
+  sup = (await request(`/admin/suppliers/${hotelCo.id}/costs/${sup.costs[0].id}`, "DELETE")).json;
+  assert.equal(sup.totalCosts, 0);
   await request(`/admin/products/${visa.id}`, "DELETE");
   const pdf = await fetch(`${base}/admin/quotes/${quote.id}/pdf`, { headers: { Cookie: cookie } });
   assert.equal(pdf.status, 200); assert.equal(pdf.headers.get("content-type"), "application/pdf");

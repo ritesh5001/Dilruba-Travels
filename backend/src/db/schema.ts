@@ -241,7 +241,8 @@ export interface InstalmentTable {
 
 export interface BookingCostTable {
   id: Generated<number>;
-  booking_id: number;
+  /** Null for a bill entered on the supplier's page that isn't for one booking. */
+  booking_id: number | null;
   category: CostCategory;
   supplier_id: number | null;
   /** The supplier's name when the cost was added (kept for history; supplier_id is the link). */
@@ -275,6 +276,7 @@ export interface QuoteTable {
   itinerary: ColumnType<ItineraryDay[], string | undefined, string>;
   hotels: ColumnType<QuoteHotel[], string | undefined, string>;
   kind: ColumnType<QuoteKind, QuoteKind | undefined, QuoteKind>;
+  service: string | null;
   flights: ColumnType<FlightLeg[], string | undefined, string>;
   infants: ColumnType<number, number | undefined, number>;
   gst_enabled: ColumnType<boolean, boolean | undefined, boolean>;

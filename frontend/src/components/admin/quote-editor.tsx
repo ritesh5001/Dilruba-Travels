@@ -33,6 +33,8 @@ export function QuoteEditor({ quote, lead, onSaved }: { quote?: AdminQuote; lead
   );
   // Umrah and Turkey quotes start from one of those packages; Custom is built line by line.
   const [kind, setKind] = useState<QuoteKind>(quote?.kind ?? (/umrah/i.test(lead?.service ?? "") ? "umrah" : /turkey/i.test(lead?.service ?? "") ? "turkey" : "custom"));
+  // A product picked under "Quote for" (Visa, Air ticket, Holidays…): a custom quote for it.
+  const [service, setService] = useState<string | null>(quote?.service ?? null);
   const [packageId, setPackageId] = useState<number | "">(quote?.packageId ?? "");
   const [departureId, setDepartureId] = useState<number | "">(quote?.departureId ?? "");
   const [title, setTitle] = useState(quote?.title ?? lead?.packageName ?? "");
@@ -97,6 +99,7 @@ export function QuoteEditor({ quote, lead, onSaved }: { quote?: AdminQuote; lead
 
   function chooseKind(next: QuoteKind) {
     setKind(next);
+    setService(null);
     // A package from the other kind no longer fits.
     if (pkg && next !== "custom" && pkg.category !== next) choosePackage("");
   }
@@ -119,12 +122,28 @@ export function QuoteEditor({ quote, lead, onSaved }: { quote?: AdminQuote; lead
     else setLine(i, { label });
   }
 
-  function addProduct(id: string) {
-    const p = products?.find((x) => String(x.id) === id);
-    if (!p) return;
-    // Replace the empty starter line rather than leaving it blank above the product.
-    setLines((ls) => (ls.length === 1 && !ls[0]!.label.trim() && !ls[0]!.unitPrice ? [productLine(p)] : [...ls, productLine(p)]));
+  /** "Quote for" a product: a custom quote titled and priced from it (all still editable). */
+  function chooseProduct(p: AdminProduct) {
+    setKind("custom");
+    setService(p.name);
+    if (pkg) choosePackage("");
+    if (!title.trim() || title === service) setTitle(p.name);
+    // Replace the untouched starter line; otherwise keep what's written and add the product.
+    setLines((ls) => {
+      const untouched = ls.length === 1 && !ls[0]!.unitPrice && (!ls[0]!.label.trim() || ls[0]!.label === "Package per person" || ls[0]!.label === service);
+      if (untouched) return [productLine(p)];
+      return ls.some((l) => l.label === p.name) ? ls : [...ls, productLine(p)];
+    });
   }
+
+  function chooseFor(value: string) {
+    if (value.startsWith("product:")) {
+      const p = products?.find((x) => String(x.id) === value.slice(8));
+      if (p) chooseProduct(p);
+    } else chooseKind(value as QuoteKind);
+  }
+
+  const forValue = service ? `product:${products?.find((p) => p.name === service)?.id ?? "kept"}` : kind;
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -137,6 +156,7 @@ export function QuoteEditor({ quote, lead, onSaved }: { quote?: AdminQuote; lead
       title,
       travelMonth,
       kind,
+      service: service ?? "",
       adults: Number(adults),
       children: Number(children),
       infants: Number(infants) || 0,
@@ -178,11 +198,24 @@ export function QuoteEditor({ quote, lead, onSaved }: { quote?: AdminQuote; lead
             )}
           </div>
           <div className="sm:col-span-2">
-            <label htmlFor="q-kind" className="label">Quote for</label>
-            <select id="q-kind" value={kind} onChange={(e) => chooseKind(e.target.value as QuoteKind)} className="field appearance-none">
-              {quoteKinds.map((k) => <option key={k} value={k}>{quoteKindLabels[k]}</option>)}
+            <div className="flex items-baseline justify-between gap-3">
+              <label htmlFor="q-kind" className="label">Quote for</label>
+              <Link href="/admin/products" className="text-xs text-muted hover:text-brand">Manage products</Link>
+            </div>
+            <select id="q-kind" value={forValue} onChange={(e) => chooseFor(e.target.value)} className="field appearance-none">
+              <optgroup label="Packages">
+                {quoteKinds.map((k) => <option key={k} value={k}>{quoteKindLabels[k]}</option>)}
+              </optgroup>
+              <optgroup label={products?.length ? "Products" : "Products (add them under Quotes → Products)"}>
+                {service && !products?.some((p) => p.name === service) && <option value="product:kept">{service}</option>}
+                {products?.map((p) => <option key={p.id} value={`product:${p.id}`}>{p.name}{p.price != null ? ` — ${formatINR(p.price)}` : ""}</option>)}
+              </optgroup>
             </select>
-            {kind === "custom" && <p className="mt-1 text-xs text-muted">Write your own title, prices, hotels, flights and itinerary below. Starting from a package is optional.</p>}
+            {service ? (
+              <p className="mt-1 text-xs text-muted">Quote for {service}: its price is filled in below. Change anything, add more lines, hotels or flights as needed.</p>
+            ) : (
+              kind === "custom" && <p className="mt-1 text-xs text-muted">Write your own title, prices, hotels, flights and itinerary below. Starting from a package is optional.</p>
+            )}
           </div>
           <div>
             <label htmlFor="q-package" className="label">{kind === "custom" ? "Start from a package" : `${quoteKindLabels[kind]} package`} <span className="font-normal text-muted">(optional)</span></label>
@@ -280,12 +313,6 @@ export function QuoteEditor({ quote, lead, onSaved }: { quote?: AdminQuote; lead
             <button type="button" onClick={() => setLines((ls) => [...ls, { label: "", detail: "", quantity: "1", unitPrice: "" }])} className="inline-flex items-center gap-1.5 text-sm font-medium text-brand">
               <Plus className="size-4" aria-hidden /> Add a line
             </button>
-            <label htmlFor="q-add-product" className="sr-only">Add a product</label>
-            <select id="q-add-product" value="" onChange={(e) => addProduct(e.target.value)} className="field w-auto appearance-none !py-2 text-sm" disabled={!products?.length}>
-              <option value="">{products?.length ? "+ Add a product…" : "No products yet"}</option>
-              {products?.map((p) => <option key={p.id} value={p.id}>{p.name}{p.price != null ? ` — ${formatINR(p.price)}` : ""}</option>)}
-            </select>
-            <Link href="/admin/products" className="text-sm text-muted hover:text-brand">Manage products</Link>
             <button type="button" onClick={() => setRenaming((r) => !r)} className="text-sm text-muted hover:text-brand">{renaming ? "Done renaming" : "Rename columns"}</button>
           </div>
           <p className="text-xs text-muted">Write anything in any line. Price can be left blank (₹0) for included items; quantity blank counts as 1.</p>

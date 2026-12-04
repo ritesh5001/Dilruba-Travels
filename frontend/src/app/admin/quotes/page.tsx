@@ -50,7 +50,7 @@ export default function QuotesPage() {
                       <p className="text-xs text-muted">{formatDate(q.createdAt)}{q.createdBy ? ` · ${q.createdBy}` : ""}</p>
                     </td>
                     <td className="px-4 py-3">{q.customer.name}<p className="text-xs text-muted">{q.customer.phone}</p></td>
-                    <td className="px-4 py-3">{q.title}</td>
+                    <td className="px-4 py-3">{q.title}{q.service && <p className="text-xs text-muted">{q.service}</p>}</td>
                     <td className="whitespace-nowrap px-4 py-3 text-right font-semibold">{formatINR(q.total)}</td>
                     <td className="px-4 py-3"><QuoteBadge status={q.status} /></td>
                   </tr>

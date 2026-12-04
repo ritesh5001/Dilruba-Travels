@@ -39,7 +39,7 @@ export default function ProductsPage() {
 
   return (
     <>
-      <PageHeader title="Quotes" subtitle="Products you sell with a trip: visa, air ticket, insurance, forex… Add them to any quote in one click." />
+      <PageHeader title="Quotes" subtitle="What you sell besides packages: visa, air ticket, holidays, insurance… Each one shows under “Quote for” when you make a new quote." />
       <QuoteTabs />
       {action.error && <div className="mb-4"><ErrorBox message={action.error} /></div>}
       <div className="grid gap-6 lg:grid-cols-[1fr_380px] [&>*]:min-w-0">

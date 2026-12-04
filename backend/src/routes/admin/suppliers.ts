@@ -1,4 +1,4 @@
-import { costCategoryLabels, supplierInputSchema, supplierPaymentSchema, todayIST, type AdminSupplier, type AdminSupplierDetail, type SupplierPayment } from "@dilruba/shared/ops";
+import { costCategoryLabels, supplierCostSchema, supplierInputSchema, supplierPaymentSchema, todayIST, type AdminSupplier, type AdminSupplierDetail, type SupplierPayment } from "@dilruba/shared/ops";
 import { formatINR, paymentMethodLabels, type PaymentMethod } from "@dilruba/shared/booking";
 import { Router } from "express";
 import { z } from "zod";
@@ -61,8 +61,8 @@ async function loadSupplier(id: number): Promise<AdminSupplierDetail | null> {
   const [costs, payments, ledger] = await Promise.all([
     db
       .selectFrom("booking_costs")
-      .innerJoin("bookings", "bookings.id", "booking_costs.booking_id")
-      .innerJoin("customers", "customers.id", "bookings.customer_id")
+      .leftJoin("bookings", "bookings.id", "booking_costs.booking_id")
+      .leftJoin("customers", "customers.id", "bookings.customer_id")
       .selectAll("booking_costs")
       .select(["bookings.reference", "bookings.package_title", "customers.name as customer_name"])
       .where("booking_costs.supplier_id", "=", id)
@@ -101,7 +101,7 @@ suppliersRouter.get("/:id/statement.csv", async (req, res) => {
     ...s.costs.map((c) => ({
       date: c.createdAt.slice(0, 10),
       kind: "Cost",
-      ref: c.reference,
+      ref: c.reference ?? "Supplier bill",
       detail: [costCategoryLabels[c.category], c.customerName, c.note ?? c.packageTitle].filter(Boolean).join(" · "),
       debit: c.amount,
       credit: 0,
@@ -176,6 +176,8 @@ suppliersRouter.delete("/:id", requirePermission("delete"), async (req, res) => 
   if (!id) return void res.status(404).json({ ok: false, error: "Supplier not found" });
   const row = await db.transaction().execute(async (trx) => {
     await trx.deleteFrom("supplier_payments").where("supplier_id", "=", id).execute();
+    // Bills not tied to a booking belong only to this supplier, so they go with it.
+    await trx.deleteFrom("booking_costs").where("supplier_id", "=", id).where("booking_id", "is", null).execute();
     await trx.updateTable("booking_costs").set({ supplier_id: null }).where("supplier_id", "=", id).execute();
     return trx.deleteFrom("suppliers").where("id", "=", id).returning("name").executeTakeFirst();
   });
@@ -191,6 +193,45 @@ suppliersRouter.delete("/:id/payments/:pid", requirePermission("delete"), async 
   if (!id || !pid) return void res.status(404).json({ ok: false, error: "Payment not found" });
   const row = await db.deleteFrom("supplier_payments").where("id", "=", pid).where("supplier_id", "=", id).returning("id").executeTakeFirst();
   if (!row) return void res.status(404).json({ ok: false, error: "Payment not found" });
+  res.json(await loadSupplier(id));
+});
+
+/**
+ * A bill from the supplier (what we owe them), entered on their page without a booking. Its date
+ * orders it among their costs, so payments clear the oldest bills first.
+ */
+suppliersRouter.post("/:id/costs", async (req, res) => {
+  const id = parseId(req.params.id);
+  const data = parseBody(supplierCostSchema, req.body, res);
+  if (!id || !data) return;
+  if (data.billDate > todayIST()) return void res.status(400).json({ ok: false, error: "The bill date can't be in the future" });
+  const s = await db.selectFrom("suppliers").select(["id", "name"]).where("id", "=", id).executeTakeFirst();
+  if (!s) return void res.status(404).json({ ok: false, error: "Supplier not found" });
+  await db
+    .insertInto("booking_costs")
+    .values({
+      booking_id: null,
+      supplier_id: s.id,
+      supplier: s.name,
+      category: data.category,
+      amount: Math.round(data.amount * 100),
+      note: data.note,
+      // Today keeps the exact time; an earlier bill is dated midday India time that day.
+      created_at: data.billDate === todayIST() ? new Date() : new Date(`${data.billDate}T12:00:00+05:30`),
+    })
+    .execute();
+  console.info(`[suppliers] ${currentUser(res).name} added a ${formatINR(Math.round(data.amount * 100))} bill for supplier #${id}`);
+  res.status(201).json(await loadSupplier(id));
+});
+
+/** Removes a supplier bill entered by mistake. Costs on a booking are removed on the booking. */
+suppliersRouter.delete("/:id/costs/:cid", async (req, res) => {
+  const id = parseId(req.params.id);
+  const cid = parseId(req.params.cid);
+  if (!id || !cid) return void res.status(404).json({ ok: false, error: "Bill not found" });
+  const row = await db.deleteFrom("booking_costs").where("id", "=", cid).where("supplier_id", "=", id).where("booking_id", "is", null).returning("amount").executeTakeFirst();
+  if (!row) return void res.status(404).json({ ok: false, error: "Bill not found. A cost on a booking is removed on that booking." });
+  console.info(`[suppliers] ${currentUser(res).name} removed a ${formatINR(row.amount)} bill for supplier #${id}`);
   res.json(await loadSupplier(id));
 });
 
